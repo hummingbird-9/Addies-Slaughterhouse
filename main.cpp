@@ -71,6 +71,7 @@ uniform float uDeath;
 uniform float uDamage;
 uniform float uFlash;
 uniform float uWetness;
+uniform float uShine;
 uniform float uFogDensity;
 uniform float uBeaconPower;
 uniform float uUvScale;
@@ -168,9 +169,10 @@ void main()
     float lum = dot(tex, vec3(0.299, 0.587, 0.114));
     float wet = clamp(uWetness, 0.0, 1.0);
     float gloss = clamp(0.32 + lum * 0.68, 0.0, 1.0);
-    float shin = mix(14.0, 124.0, wet * (0.35 + 0.65 * gloss));
-    float spec = pow(max(dot(N, H), 0.0), shin) * (0.11 + wet * 1.30) * ndl * (0.42 + 0.58 * gloss);
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.050 + 0.13 * uRedAlert);
+    float shine = clamp(uShine, 0.0, 1.0);
+    float shin = mix(14.0, 195.0, clamp(wet * (0.35 + 0.65 * gloss) + shine * 0.72, 0.0, 1.0));
+    float spec = pow(max(dot(N, H), 0.0), shin) * (0.11 + wet * 1.30 + shine * 3.20) * ndl * (0.42 + 0.58 * gloss);
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.050 + 0.13 * uRedAlert + shine * 0.55);
 
     // hemisphere ambient, warm key light and a weak cool bounce fill
     float hemi = 0.5 + 0.5 * N.y;
@@ -179,6 +181,11 @@ void main()
     float fill = max(dot(N, fillDir), 0.0) * 0.22;
     vec3 col = base * (amb + uSunColor * (0.86 * ndl + fill));
     col += uSunColor * spec * vec3(1.0, 0.90, 0.84);
+    // sharp metal reflection and grazing sheen on the bus, saws and machinery
+    vec3 R = reflect(-V, N);
+    float envSpec = pow(max(dot(R, normalize(vec3(0.28, 0.92, -0.26))), 0.0), 16.0) * shine;
+    col += vec3(0.78, 0.88, 1.0) * envSpec * 0.55;
+    col += uSunColor * shine * pow(1.0 - max(dot(N, V), 0.0), 2.2) * 0.24;
     col += rim * uBeaconColor * (0.25 + uBeaconPower * 0.8);
     // wet surfaces darken and gain a faint red sheen
     col *= mix(1.0, 0.86, wet * 0.55);
@@ -1883,7 +1890,7 @@ static void AddSlaughterhouse(MeshBuilder &mb, MeshBuilder &em)
 
 struct WorldLocs
 {
-    int mode, time, emissive, alpha, redAlert, rain, death, damage, flash, wetness, fogDensity, beaconPower, uvScale;
+    int mode, time, emissive, alpha, redAlert, rain, death, damage, flash, wetness, shine, fogDensity, beaconPower, uvScale;
     int sunDir, sunColor, ambient, camPos, fogColor, beacons, beaconColor, resolution;
 };
 static WorldLocs gLocs;
@@ -2130,6 +2137,7 @@ static void InitWorldAssets()
     gLocs.damage = GetShaderLocation(gWorldShader, "uDamage");
     gLocs.flash = GetShaderLocation(gWorldShader, "uFlash");
     gLocs.wetness = GetShaderLocation(gWorldShader, "uWetness");
+    gLocs.shine = GetShaderLocation(gWorldShader, "uShine");
     gLocs.fogDensity = GetShaderLocation(gWorldShader, "uFogDensity");
     gLocs.beaconPower = GetShaderLocation(gWorldShader, "uBeaconPower");
     gLocs.uvScale = GetShaderLocation(gWorldShader, "uUvScale");
@@ -3052,7 +3060,7 @@ static void DrawParticles(Camera3D cam)
 //  GAME STATE, ACT I (BUS + FARM TOUR), ACT II (LOCKDOWN)
 // ============================================================================
 
-enum GameState { ST_TITLE = 0, ST_SETUP, ST_BUS, ST_TOUR, ST_LOCKDOWN, ST_ARENA, ST_DEATH, ST_WIN };
+enum GameState { ST_TITLE = 0, ST_SETUP, ST_BUS, ST_TOUR, ST_LOCKDOWN, ST_ARENA, ST_DEATH, ST_ESCAPE, ST_WIN };
 enum InteractMode { IM_NONE = 0, IM_TALK = 1, IM_ENTER_BARN = 2 };
 
 static GameState gState = ST_TITLE;
@@ -3083,10 +3091,24 @@ static Camera3D gCam = {0};
 static float gCamFovy = 65.0f;
 static const float EYE_HEIGHT = 1.68f;
 
+// Bus suspension and player combat/health state (declared early: shared across states).
+static float gBusSuspHeave = 0.0f, gBusSuspHeaveVel = 0.0f;
+static float gBusSuspPitch = 0.0f, gBusSuspPitchVel = 0.0f;
+static float gBusSuspRoll = 0.0f, gBusSuspRollVel = 0.0f;
+static float gPunchT = 0.0f;
+static float gPunchCd = 0.0f;
+static bool gPunchActive = false;
+static bool gPunchHitDone = false;
+static const float PLAYER_MAX_HP = 100.0f;
+static float gPlayerHp = PLAYER_MAX_HP;
+static float gPlayerHurtCd = 0.0f;
+static float gPlayerHurtFlash = 0.0f;
+
 static void ResetArena(bool fromStory);
 static void GoTitle();
 static void InitTour(bool dragged = false);
 static void StartLockdown();
+static void CollideArena(Vector3 &p, float rad);
 
 static inline Vector3 PlayerForwardXZ(float yaw) { return V3(sinf(yaw), 0.0f, -cosf(yaw)); }
 static inline Vector3 PlayerRightXZ(float yaw) { return V3(cosf(yaw), 0.0f, sinf(yaw)); }
@@ -3145,6 +3167,9 @@ static void GoTitle()
     gTalk.active = false;
     gDoorOpen = 1.0f;
     gFocusField = -1;
+    gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
+    gBusSuspPitch = gBusSuspPitchVel = 0.0f;
+    gBusSuspRoll = gBusSuspRollVel = 0.0f;
     gScreenFlash = 0.0f; gCamShake = 0.0f;
     EnableCursor();
     SetMouseCursor(MOUSE_CURSOR_DEFAULT);
@@ -3179,7 +3204,12 @@ static float gBusX = BUS_START_X;
 static bool gBusArrived = false;
 static bool gBusHornPlayed = false;
 static float gBusYaw = PI_F * 0.5f;
+static float gBusPitch = 0.0f;
+static float gBusJumpH = 0.0f;
+static float gBusJumpVel = 0.0f;
 static Vector3 gBusLocalPlayer = {-1.10f, 1.04f, 0.0f};
+
+// Suspension state lives near the top of the file so GoTitle()/InitBusRide() can reset it.
 
 // Bus unloading: classmates walk down the aisle and out the door. If the player
 // stays on the bus, Mr. Barnaby marches back and drags them out.
@@ -3240,12 +3270,48 @@ static Vector3 BusCharLocalCenter(int idx, float &outH)
 static Vector3 BusRootPos()
 {
     Vector3 r = V3(gBusX, 0.02f, 27.0f);
-    if (gState == ST_BUS && !gBusArrived)
+    if (gState == ST_BUS || gState == ST_ESCAPE)
     {
-        r.y += sinf(gBusT * 12.7f) * 0.018f + sinf(gBusT * 6.9f) * 0.012f;
-        r.x += sinf(gBusT * 9.1f) * 0.01f;
+        r.y += gBusSuspHeave;
+        if (gState == ST_BUS && !gBusArrived) r.x += sinf(gBusT * 9.1f) * 0.006f;
     }
     return r;
+}
+
+// Apply the bus body pitch (around Z) then roll (around X) to a local offset.
+static Vector3 BusTiltVec(Vector3 v)
+{
+    float cp = cosf(gBusSuspPitch), sp = sinf(gBusSuspPitch);
+    float x = v.x * cp - v.y * sp;
+    float y = v.x * sp + v.y * cp;
+    float cr = cosf(gBusSuspRoll), sr = sinf(gBusSuspRoll);
+    return V3(x, y * cr - v.z * sr, y * sr + v.z * cr);
+}
+
+static void DrawBusTiltedModel(Model m, Vector3 root)
+{
+    float ang = sqrtf(gBusSuspPitch * gBusSuspPitch + gBusSuspRoll * gBusSuspRoll) * RAD2DEG;
+    Vector3 axis = (ang > 0.001f) ? VNorm(V3(gBusSuspRoll, 0.0f, gBusSuspPitch)) : V3(0, 1, 0);
+    DrawModelEx(m, root, axis, ang, V3(1, 1, 1), WHITE);
+}
+
+static void UpdateBusSuspension(float dt, float drive, float t)
+{
+    if (dt <= 0.0f) return;
+    float rumble = 0.62f + 0.38f * sinf(t * 1.7f + 0.4f);
+    float roadHeave = drive * (0.023f * sinf(t * 11.3f) + 0.012f * sinf(t * 17.9f + 1.1f) + 0.007f * sinf(t * 27.1f + 0.4f)) * rumble;
+    float roadPitch = drive * (0.010f * sinf(t * 6.8f + 0.5f) + 0.005f * sinf(t * 12.7f + 2.0f));
+    float roadRoll = drive * (0.016f * sinf(t * 5.2f + 1.3f) + 0.007f * sinf(t * 9.4f + 0.2f));
+    const float k = 70.0f, c = 6.2f;
+    gBusSuspHeaveVel += (k * (roadHeave - gBusSuspHeave) - c * gBusSuspHeaveVel) * dt;
+    gBusSuspHeave += gBusSuspHeaveVel * dt;
+    gBusSuspPitchVel += (k * (roadPitch - gBusSuspPitch) - c * gBusSuspPitchVel) * dt;
+    gBusSuspPitch += gBusSuspPitchVel * dt;
+    gBusSuspRollVel += (k * (roadRoll - gBusSuspRoll) - c * gBusSuspRollVel) * dt;
+    gBusSuspRoll += gBusSuspRollVel * dt;
+    gBusSuspHeave = ClampF(gBusSuspHeave, -0.16f, 0.16f);
+    gBusSuspPitch = ClampF(gBusSuspPitch, -0.075f, 0.075f);
+    gBusSuspRoll = ClampF(gBusSuspRoll, -0.09f, 0.09f);
 }
 
 static void InitBusRide()
@@ -3257,6 +3323,16 @@ static void InitBusRide()
     gBusArrived = false;
     gBusHornPlayed = false;
     gBusYaw = PI_F * 0.5f;
+    gBusPitch = 0.0f;
+    gBusJumpH = 0.0f;
+    gBusJumpVel = 0.0f;
+    gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
+    gBusSuspPitch = gBusSuspPitchVel = 0.0f;
+    gBusSuspRoll = gBusSuspRollVel = 0.0f;
+    gPlayerHp = PLAYER_MAX_HP;
+    gPlayerHurtCd = 0.0f;
+    gPlayerHurtFlash = 0.0f;
+    gPunchActive = false; gPunchCd = 0.0f; gPunchT = 0.0f; gPunchHitDone = false;
     gBusLocalPlayer = V3(-1.10f, 1.04f, 0.0f);
     gInteractNpc = -1;
     gInteractMode = IM_NONE;
@@ -3486,6 +3562,8 @@ static void UpdateBusExit(float dt)
     {
         gBusExitStage = 2;
         gBusDragT = 0.0f;
+        gBusJumpH = 0.0f;
+        gBusJumpVel = 0.0f;
         gBusDragPlayerStart = gBusLocalPlayer;
         gBusNpcOff[1] = false;
         gBusNpcLocal[1] = V3(3.28f, 1.92f, 0.10f);
@@ -3507,12 +3585,17 @@ static void UpdateBus(float dt)
             gBusExiting = true;
             gBusExitStage = 1;
             gBusExitT = 0.0f;
+            // Brakes bite: the body dives on the nose and rocks on its springs.
+            gBusSuspPitchVel -= 1.25f;
+            gBusSuspHeaveVel -= 0.52f;
+            gBusSuspRollVel += 0.32f;
             if (!gBusHornPlayed) { gBusHornPlayed = true; gSynth.SfxBusHorn(); }
             SayNow("MR. BARNABY: We're here! Single file! Buddy system! No pushing, no biting, and NO FORTNITE DANCES!", 3.8f);
             Say("{friend}: Nobody's gonna talk about {n9}? Okay. Cool. Normal trip. I'm gonna dissociate.", 3.6f);
             Say("MR. BARNABY: Buses unload in an orderly fashion! Move it, move it! Your future awaits! It's shaped like a barn!", 3.8f);
         }
     }
+    UpdateBusSuspension(dt, gBusArrived ? 0.06f : 1.0f, gBusT);
     UpdateBusIncident(dt);
     UpdatePhoneThrow(dt);
     if (gTalk.active)
@@ -3521,17 +3604,27 @@ static void UpdateBus(float dt)
         return;
     }
     UpdateBusExit(dt);
-    if (gBusExitStage >= 2) return;
-    // look around with mouse or arrow keys
+    if (gBusExitStage >= 2) { gBusJumpH = 0.0f; gBusJumpVel = 0.0f; return; }
+    // free 360-degree mouse-look and a real jump inside the bus
     Vector2 md = GetMouseDelta();
     gBusYaw += md.x * 0.0026f;
-    if (IsKeyDown(KEY_LEFT)) gBusYaw -= 1.45f * dt;
-    if (IsKeyDown(KEY_RIGHT)) gBusYaw += 1.45f * dt;
-    gBusYaw = ClampF(gBusYaw, PI_F * 0.5f - 1.35f, PI_F * 0.5f + 1.35f);
-    // shuffle along the aisle (bus-local axes)
+    gBusPitch -= md.y * 0.0024f;
+    if (IsKeyDown(KEY_LEFT)) gBusYaw -= 1.65f * dt;
+    if (IsKeyDown(KEY_RIGHT)) gBusYaw += 1.65f * dt;
+    if (IsKeyDown(KEY_UP)) gBusPitch += 1.25f * dt;
+    if (IsKeyDown(KEY_DOWN)) gBusPitch -= 1.25f * dt;
+    if (gBusYaw > PI_F) gBusYaw -= 2.0f * PI_F;
+    if (gBusYaw < -PI_F) gBusYaw += 2.0f * PI_F;
+    gBusPitch = ClampF(gBusPitch, -1.20f, 1.20f);
+    if (IsKeyPressed(KEY_SPACE) && gBusJumpH <= 0.0001f) gBusJumpVel = 3.15f;
+    gBusJumpVel -= 12.5f * dt;
+    gBusJumpH += gBusJumpVel * dt;
+    if (gBusJumpH >= 0.30f) { gBusJumpH = 0.30f; if (gBusJumpVel > 0.0f) gBusJumpVel = -gBusJumpVel * 0.10f; }
+    if (gBusJumpH <= 0.0f) { gBusJumpH = 0.0f; gBusJumpVel = 0.0f; }
+    // shuffle along the aisle (bus-local axes); arrow keys are look-only on the bus
     float mx = 0.0f, mz = 0.0f;
-    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) mx += 1.0f;
-    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) mx -= 1.0f;
+    if (IsKeyDown(KEY_W)) mx += 1.0f;
+    if (IsKeyDown(KEY_S)) mx -= 1.0f;
     if (IsKeyDown(KEY_D)) mz += 1.0f;
     if (IsKeyDown(KEY_A)) mz -= 1.0f;
     gBusLocalPlayer.x += mx * 2.9f * dt;
@@ -3573,9 +3666,14 @@ static float gNpcBob[10];
 static bool gNpcGone[10];
 static bool gBarnabyChasing = false;
 static bool gBarnabyDragging = false;
+static bool gBarnabyReturning = false; // dragging the player back to the group, not into the barn
 static float gTourDoneT = 0.0f;
 static float gBarnabyDragT = 0.0f;
+static float gBarnabyReturnDur = 1.8f;
+static float gBarnabyFetchCd = 0.0f;
 static Vector3 gBarnabyDragPlayerStart = {28.1f, 0.0f, 33.2f};
+static Vector3 gBarnabyReturnTeacherStart = {28.2f, 0.0f, 30.6f};
+static Vector3 gBarnabyReturnTarget = {28.2f, 0.0f, 30.6f};
 
 static Vector3 TourTeacherPos() { return gTeacherPos; }
 
@@ -3649,7 +3747,13 @@ static void InitTour(bool dragged)
     gTourDoneT = 0.0f;
     gBarnabyChasing = false;
     gBarnabyDragging = false;
+    gBarnabyReturning = false;
+    gBarnabyFetchCd = 0.0f;
+    gBarnabyReturnDur = 1.8f;
     gBarnabyDragT = 0.0f;
+    gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
+    gBusSuspPitch = gBusSuspPitchVel = 0.0f;
+    gBusSuspRoll = gBusSuspRollVel = 0.0f;
     gTeacherPos = V3(28.2f, 0.0f, 30.6f);
     gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
     PlaceTourGroupAtTeacher();
@@ -3679,12 +3783,43 @@ static int FindNearestTourNpc()
 static void UpdateTour(float dt)
 {
     if (gTalk.openGuard > 0.0f) gTalk.openGuard -= dt;
+    if (gBarnabyFetchCd > 0.0f) gBarnabyFetchCd -= dt;
     if (gTalk.active) return; // the whole field trip waits while you chat
 
-    // Mr. Barnaby caught the player: drag them through the barn door.
+    // Mr. Barnaby caught the player.
     if (gBarnabyDragging)
     {
         gBarnabyDragT += dt;
+        if (gBarnabyReturning)
+        {
+            // Fetch the stray player and haul them back to the group.
+            float dur = fmaxf(0.8f, gBarnabyReturnDur);
+            float k = SmoothStep(0.0f, dur, gBarnabyDragT);
+            Vector3 pp = VLerp(gBarnabyDragPlayerStart, gBarnabyReturnTarget, k);
+            pp.y = TerrainH(pp.x, pp.z);
+            gPlayer.pos = pp;
+            Vector3 dd = VSub(gBarnabyReturnTarget, gBarnabyDragPlayerStart);
+            if (fabsf(dd.x) + fabsf(dd.z) > 0.001f) gPlayer.yaw = atan2f(dd.x, -dd.z);
+            gPlayer.pitch = 0.0f;
+            gPlayer.bobPhase += dt * 10.0f;
+            gPlayer.bobAmount = 0.04f;
+            Vector3 bEnd = VAdd(gBarnabyReturnTarget, V3(-1.15f, 0.0f, 1.35f));
+            gTeacherPos = VLerp(gBarnabyReturnTeacherStart, bEnd, k);
+            gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
+            gNpcPos[1] = gTeacherPos;
+            gNpcBob[1] += dt * 11.0f;
+            if (gBarnabyDragT >= dur)
+            {
+                gBarnabyDragging = false;
+                gBarnabyReturning = false;
+                gBarnabyChasing = false;
+                gBarnabyFetchCd = 2.5f;
+                gPlayer.pitch = 0.0f;
+                gSynth.SfxTalkBlip(2);
+                SayNow("MR. BARNABY: And THAT is why we hold hands on field trips! Stay with the group, {name}!", 3.2f);
+            }
+            return;
+        }
         const float dur = 1.95f;
         float k = SmoothStep(0.0f, dur, gBarnabyDragT);
         Vector3 seam = V3(22.0f, 0.0f, 0.25f);
@@ -3710,6 +3845,39 @@ static void UpdateTour(float dt)
         return;
     }
 
+    // During the tour, Mr. Barnaby leaves the group to fetch a player who strays too far.
+    if (!gTourDone && gBarnabyChasing)
+    {
+        float dx = gPlayer.pos.x - gTeacherPos.x, dz = gPlayer.pos.z - gTeacherPos.z;
+        float dist = sqrtf(dx * dx + dz * dz);
+        const float sp = 8.4f;
+        if (dist > 0.01f)
+        {
+            float step = fminf(sp * dt, dist);
+            gTeacherPos.x += dx / dist * step;
+            gTeacherPos.z += dz / dist * step;
+            gNpcBob[1] += dt * 12.0f;
+        }
+        CollideTourWorld(gTeacherPos, 0.48f);
+        gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
+        gNpcPos[1] = gTeacherPos;
+        if (dist < 1.50f)
+        {
+            gBarnabyDragging = true;
+            gBarnabyReturning = true;
+            gBarnabyDragT = 0.0f;
+            gBarnabyReturnDur = ClampF(DistXZ(gPlayer.pos, gBarnabyReturnTarget) / 8.4f, 1.1f, 3.0f);
+            gBarnabyDragPlayerStart = gPlayer.pos;
+            gBarnabyReturnTeacherStart = gTeacherPos;
+            gTalk.active = false;
+            gPlayer.pitch = 0.0f;
+            gSynth.SfxTalkBlip(2);
+            SayNow("MR. BARNABY: GOT YOU! No wandering off! Back to the group, {name}!", 2.6f);
+            return;
+        }
+    }
+    else
+    {
     // Mr. Barnaby leads the oblivious tour from the bus door to the barn.
     if (gTourMoving)
     {
@@ -3852,6 +4020,7 @@ static void UpdateTour(float dt)
             if (dist < 1.50f)
             {
                 gBarnabyDragging = true;
+                gBarnabyReturning = false;
                 gBarnabyDragT = 0.0f;
                 gBarnabyDragPlayerStart = gPlayer.pos;
                 gTalk.active = false;
@@ -3859,6 +4028,18 @@ static void UpdateTour(float dt)
                 SayNow("MR. BARNABY: GOTCHA! You're getting the FULL field trip experience, whether you like it or not!", 3.2f);
             }
         }
+    }
+    }
+
+    // Stray too far from the group during the tour and Mr. Barnaby fetches you.
+    if (!gTourDone && !gBarnabyChasing && gBarnabyFetchCd <= 0.0f && DistXZ(gPlayer.pos, gTeacherPos) > 13.0f)
+    {
+        gBarnabyChasing = true;
+        gTalk.active = false;
+        gSynth.SfxTalkBlip(2);
+        gBarnabyReturnTarget = V3(gTeacherPos.x - 1.0f, 0.0f, gTeacherPos.z + 1.4f);
+        gBarnabyReturnTarget.y = TerrainH(gBarnabyReturnTarget.x, gBarnabyReturnTarget.z);
+        SayNow("MR. BARNABY: {name}! You're too far from the group! I'm coming to get you!", 2.8f);
     }
 
     // Player movement: locked mouse-look, WASD move, shift sprints, arrows also look.
@@ -3903,6 +4084,7 @@ static void UpdateTour(float dt)
         }
         return;
     }
+    if (gBarnabyChasing) return;
     gInteractNpc = FindNearestTourNpc();
     gInteractMode = (gInteractNpc >= 0) ? IM_TALK : IM_NONE;
     if (IsKeyPressed(KEY_E) && !gTalk.active && gInteractNpc >= 0)
@@ -3933,7 +4115,7 @@ static void StartLockdown()
     Say("MR. BARNABY: Oh no! Oh geez! Class, stay calm! I'll... I'll go find the breaker! Or a door! Or an adultier adult!", 3.2f);
     Say("{friend}: Mr. Barnaby, don't leave us with her!", 2.2f);
     Say("MR. BARNABY: I'm not leaving! I'm scouting! From a safe distance! Like a brave leader!", 2.8f);
-    Say("Smash the 3 lock generators with your pipe! Then hit Addie 3 times!", 3.0f);
+    Say("Smash the 3 lock generators with your pipe or fists! Then hit Addie 3 times!", 3.0f);
 }
 static void UpdateLockdown(float dt) { (void)dt; }
 
@@ -3987,6 +4169,15 @@ static std::string gDeathCause;
 static float gDeathTint = 0.0f;
 static float gWinTimer = 0.0f;
 
+// Survive Addie and a short ending plays: walk out, board the bus, drive to town, fade to white.
+static float gEscapeT = 0.0f;
+static float gBusDriveSpeed = 0.0f;
+static const float ESC_WALK_OUT = 2.8f;
+static const float ESC_DRIVE_START = 6.4f;
+static const float ESC_FADE_START = 14.6f;
+static const float ESC_FADE_END = 16.6f;
+static const float ESC_BUS_SPEED = 8.0f;
+
 static void InitArenaConstants()
 {
     gGens[0].pos = V3(12.8f, FLOOR_Y, -7.0f);
@@ -3994,18 +4185,18 @@ static void InitArenaConstants()
     gGens[2].pos = V3(22.0f, FLOOR_Y, -19.55f);
     gHooks[0] = HookRuntime{V3(14.2f, 5.72f, -14.8f), 0, 0.68f, 5.0f, 2.1f, 0.0f, V3(14.2f, 0.72f, -14.8f)};
     gHooks[1] = HookRuntime{V3(29.8f, 5.72f, -10.0f), 1, 0.68f, 4.9f, 2.4f, 1.0f, V3(29.8f, 0.82f, -10.0f)};
-    gSaws[0] = SawRuntime{0, 1.15f, V3(22.0f, FLOOR_Y + 0.10f, -11.2f), 0.0f};
-    gSaws[1] = SawRuntime{1, 1.05f, V3(17.0f, FLOOR_Y + 0.10f, -12.0f), 0.0f};
-    gSaws[2] = SawRuntime{2, 1.05f, V3(22.0f, FLOOR_Y + 0.10f, -12.0f), 0.0f};
+    gSaws[0] = SawRuntime{0, 1.04f, V3(22.0f, FLOOR_Y + 0.10f, -11.2f), 0.0f};
+    gSaws[1] = SawRuntime{1, 0.94f, V3(17.0f, FLOOR_Y + 0.10f, -12.0f), 0.0f};
+    gSaws[2] = SawRuntime{2, 0.94f, V3(22.0f, FLOOR_Y + 0.10f, -12.0f), 0.0f};
 }
 
 static void UpdateHazardsPositions()
 {
-    gSaws[0].pos = V3(22.0f + sinf(gArenaT * 0.75f) * 8.2f, FLOOR_Y + 0.10f, -11.2f);
+    gSaws[0].pos = V3(22.0f + sinf(gArenaT * 0.58f) * 8.2f, FLOOR_Y + 0.10f, -11.2f);
     gSaws[0].spinDeg = gArenaT * 880.0f;
-    gSaws[1].pos = V3(17.0f, FLOOR_Y + 0.10f, -12.0f + sinf(gArenaT * 0.90f + 1.3f) * 6.2f);
+    gSaws[1].pos = V3(17.0f, FLOOR_Y + 0.10f, -12.0f + sinf(gArenaT * 0.70f + 1.3f) * 6.2f);
     gSaws[1].spinDeg = -gArenaT * 760.0f;
-    float oa = gArenaT * 0.85f + 2.0f;
+    float oa = gArenaT * 0.64f + 2.0f;
     gSaws[2].pos = V3(22.0f + cosf(oa) * 5.8f, FLOOR_Y + 0.10f, -12.0f + sinf(oa) * 4.2f);
     gSaws[2].spinDeg = gArenaT * 960.0f;
     for (int i = 0; i < 2; i++)
@@ -4371,6 +4562,10 @@ static void ResetArena(bool fromStory)
     gAddie.trailTimer = 0.0f;
     gArenaT = 0.0f;
     gSwingActive = false; gSwingCd = 0.0f; gSwingT = 0.0f; gSwingHitDone = false;
+    gPunchActive = false; gPunchCd = 0.0f; gPunchT = 0.0f; gPunchHitDone = false;
+    gPlayerHp = PLAYER_MAX_HP;
+    gPlayerHurtCd = 0.0f;
+    gPlayerHurtFlash = 0.0f;
     gPlayer.pos = PLAYER_SPAWN;
     gPlayer.yaw = 0.0f; // look north (-Z) at Addie
     gPlayer.pitch = 0.0f;
@@ -4402,6 +4597,7 @@ static void KillPlayerNow(const char *cause, Vector3 focus)
     float bobY = gPlayer.pos.y + EYE_HEIGHT + 0.02f * sinf(gPlayer.bobPhase * 2.0f) * gPlayer.bobAmount;
     gDeathCamStart = V3(gPlayer.pos.x, bobY, gPlayer.pos.z);
     gSwingActive = false;
+    gPunchActive = false;
     gScreenFlash = 0.55f;
     gCamShake = 1.0f;
     gSynth.SfxDeath();
@@ -4414,20 +4610,55 @@ static void KillPlayerNow(const char *cause, Vector3 focus)
 static void WinGame()
 {
     if (gState != ST_ARENA) return;
-    gState = ST_WIN;
+    gState = ST_ESCAPE;
     gStateTime = 0.0f;
+    gEscapeT = 0.0f;
     gWinTimer = 0.0f;
     gAddie.alive = false;
     gSwingActive = false;
-    gScreenFlash = 0.9f;
+    gPunchActive = false;
+    gDoorOpen = 1.0f;
+    gArenaDoorClosing = false;
+    gArenaDoorSlammed = false;
+    gBusX = BUS_PARKED.x;
+    gBusT = 0.0f;
+    gBusDriveSpeed = 0.0f;
+    gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
+    gBusSuspPitch = gBusSuspPitchVel = 0.0f;
+    gBusSuspRoll = gBusSuspRollVel = 0.0f;
+    gScreenFlash = 0.75f;
     gCamShake = 0.8f;
     ClearSubs();
     gSynth.SfxVictory();
     Vector3 c = VAdd(gAddie.pos, V3(0, 1.3f, 0));
     SpawnBurst(c, Col(255, 190, 80, 255), 35, 8.0f, 1.0f, 0.65f, -9.0f, PT_SPARK);
     SpawnBurst(c, Col(180, 22, 18, 230), 40, 5.5f, 0.8f, 1.1f, -4.0f, PT_GLOW);
-    EnableCursor();
-    SetMouseCursor(MOUSE_CURSOR_DEFAULT);
+    DisableCursor(); // short cinematic, mouse returns on the final white screen
+}
+
+// Lose HP instead of dying instantly. Brief invulnerability lets the player escape.
+static bool HurtPlayer(float dmg, const char *cause, Vector3 focus, Vector3 knock)
+{
+    if (gState != ST_ARENA) return false;
+    if (gPlayerHurtCd > 0.0f) return false;
+    gPlayerHp = fmaxf(0.0f, gPlayerHp - dmg);
+    gPlayerHurtCd = 0.85f;
+    gPlayerHurtFlash = 1.0f;
+    gScreenFlash = fmaxf(gScreenFlash, 0.30f);
+    gCamShake = fmaxf(gCamShake, 0.70f);
+    Vector3 c = VAdd(gPlayer.pos, V3(0, 1.1f, 0));
+    SpawnBurst(c, Col(200, 32, 24, 235), 18, 4.0f, 0.5f, 0.7f, -4.0f, PT_GLOW);
+    AddBloodPool(gPlayer.pos, 0.55f);
+    gSynth.SfxPipeClang(0.62f);
+    gPlayer.pos.x += knock.x;
+    gPlayer.pos.z += knock.z;
+    CollideArena(gPlayer.pos, 0.38f);
+    if (gPlayerHp <= 0.001f)
+    {
+        KillPlayerNow(cause, focus);
+        return true;
+    }
+    return true;
 }
 
 static void DestroyGenerator(int gi)
@@ -4472,7 +4703,7 @@ static void UpdateAddie(float dt)
         if (gAddie.timer <= 0.0f)
         {
             gAddie.mode = AM_TELEGRAPH;
-            gAddie.timer = gShieldUp ? 0.84f : 0.94f;
+            gAddie.timer = gShieldUp ? 1.10f : 1.15f;
             gSynth.SfxChargeTele();
         }
     }
@@ -4481,10 +4712,10 @@ static void UpdateAddie(float dt)
         if (gAddie.timer <= 0.0f)
         {
             if (d < 0.01f) { dx = 0.0f; dz = 1.0f; d = 1.0f; }
-            float speed = 12.8f + (gShieldUp ? 0.0f : 2.5f) + (float)gAddieHits * 0.85f;
+            float speed = 10.2f + (gShieldUp ? 0.0f : 2.0f) + (float)gAddieHits * 0.70f;
             gAddie.vel = V3(dx / d * speed, 0.0f, dz / d * speed);
             gAddie.mode = AM_CHARGE;
-            gAddie.timer = 0.94f;
+            gAddie.timer = 0.82f;
             gAddie.charges++;
             gAddie.trailTimer = 0.0f;
             gSynth.SfxChargeLaunch();
@@ -4506,9 +4737,16 @@ static void UpdateAddie(float dt)
             gAddie.trailTimer = 0.035f;
             SpawnParticle(PT_GLOW, VAdd(gAddie.pos, V3(RandRange(-0.3f, 0.3f), RandRange(0.5f, 2.2f), RandRange(-0.3f, 0.3f))), V3(RandRange(-0.4f, 0.4f), RandRange(0.2f, 0.9f), RandRange(-0.4f, 0.4f)), 0.45f, RandRange(0.6f, 1.1f), Col(210, 32, 24, 180), 0.8f, 0.0f);
         }
-        if (d < 1.34f)
+        if (d < 1.12f)
         {
-            KillPlayerNow("ADDIE'S HIGH-SPEED CHARGE", VAdd(gAddie.pos, V3(0, 1.45f, 0)));
+            Vector3 kd = (d > 0.01f) ? V3(dx / d, 0.0f, dz / d) : V3(0.0f, 0.0f, 1.0f);
+            HurtPlayer(38.0f, "ADDIE'S HIGH-SPEED CHARGE", VAdd(gAddie.pos, V3(0, 1.45f, 0)), VMul(kd, 1.15f));
+            if (gState != ST_ARENA) return;
+            gAddie.vel = V3(0, 0, 0);
+            gAddie.mode = AM_RECOVER;
+            gAddie.timer = 1.05f;
+            gAddie.pos.x = ClampF(gAddie.pos.x - kd.x * 0.9f, 11.5f, 32.5f);
+            gAddie.pos.z = ClampF(gAddie.pos.z - kd.z * 0.9f, -20.6f, -4.0f);
             return;
         }
         if (hitWall)
@@ -4517,7 +4755,7 @@ static void UpdateAddie(float dt)
             gCamShake = fmaxf(gCamShake, 0.35f);
             gAddie.vel = V3(0, 0, 0);
             gAddie.mode = AM_RECOVER;
-            gAddie.timer = gShieldUp ? 1.22f : 0.92f;
+            gAddie.timer = gShieldUp ? 1.35f : 1.05f;
         }
         else
         {
@@ -4526,7 +4764,7 @@ static void UpdateAddie(float dt)
             {
                 gAddie.vel = V3(0, 0, 0);
                 gAddie.mode = AM_RECOVER;
-                gAddie.timer = gShieldUp ? 1.15f : 0.88f;
+                gAddie.timer = gShieldUp ? 1.25f : 1.02f;
             }
         }
     }
@@ -4535,7 +4773,7 @@ static void UpdateAddie(float dt)
         if (gAddie.timer <= 0.0f)
         {
             gAddie.mode = AM_IDLE;
-            gAddie.timer = gShieldUp ? 1.05f : 0.70f;
+            gAddie.timer = gShieldUp ? 1.15f : 0.88f;
         }
     }
     else if (gAddie.mode == AM_STAGGER)
@@ -4553,10 +4791,12 @@ static Rectangle DeathBtnQuit() { return UR(420, 566, 440, 62); }
 static Rectangle WinBtnAgain() { return UR(390, 492, 500, 76); }
 static Rectangle WinBtnQuit() { return UR(420, 580, 440, 62); }
 
-static void ResolveSwingHit()
+static void ResolveSwingHit(bool punch = false)
 {
     Vector3 f = PlayerForwardXZ(gPlayer.yaw);
-    int gi = -1; float best = 3.15f;
+    float genReach = punch ? 2.35f : 3.15f;
+    float addieReach = punch ? 2.65f : 3.25f;
+    int gi = -1; float best = genReach;
     for (int i = 0; i < 3; i++)
     {
         if (!gGens[i].alive) continue;
@@ -4568,6 +4808,7 @@ static void ResolveSwingHit()
     if (gi >= 0)
     {
         gSwingHitDone = true;
+        gPunchHitDone = true;
         DestroyGenerator(gi);
         return;
     }
@@ -4576,13 +4817,14 @@ static void ResolveSwingHit()
         float dx = gAddie.pos.x - gPlayer.pos.x, dz = gAddie.pos.z - gPlayer.pos.z;
         float d = sqrtf(dx * dx + dz * dz);
         float dot = d > 0.001f ? (dx * f.x + dz * f.z) / d : 0.0f;
-        if (d < 3.25f && dot > 0.10f)
+        if (d < addieReach && dot > 0.10f)
         {
             gSwingHitDone = true;
+            gPunchHitDone = true;
             Vector3 hitPos = V3(gPlayer.pos.x + dx * 0.55f, FLOOR_Y + 1.3f, gPlayer.pos.z + dz * 0.55f);
             if (gShieldUp)
             {
-                gSynth.SfxPipeClang(1.45f);
+                gSynth.SfxPipeClang(punch ? 0.85f : 1.45f);
                 gCamShake = 0.5f;
                 gScreenFlash = 0.18f;
                 SpawnBurst(hitPos, Col(150, 200, 255, 240), 16, 6.0f, 0.95f, 0.35f, -7.0f, PT_SPARK);
@@ -4599,7 +4841,7 @@ static void ResolveSwingHit()
                 float kd = fmaxf(d, 0.01f);
                 gAddie.pos.x = ClampF(gAddie.pos.x + dx / kd * 1.15f, 11.5f, 32.5f);
                 gAddie.pos.z = ClampF(gAddie.pos.z + dz / kd * 1.15f, -20.6f, -4.0f);
-                gSynth.SfxPipeClang(1.15f);
+                gSynth.SfxPipeClang(punch ? 0.78f : 1.15f);
                 gCamShake = 0.65f;
                 gScreenFlash = 0.35f;
                 SpawnBurst(hitPos, Col(210, 30, 24, 235), 26, 5.5f, 0.7f, 0.8f, -6.0f, PT_GLOW);
@@ -4633,6 +4875,9 @@ static void CollideArena(Vector3 &p, float rad)
 static void UpdateArena(float dt)
 {
     gArenaT += dt;
+    gPlayerHurtCd = fmaxf(0.0f, gPlayerHurtCd - dt);
+    gPlayerHurtFlash = fmaxf(0.0f, gPlayerHurtFlash - dt * 2.2f);
+    gPunchCd -= dt;
     // the blast doors slam shut during the first second of live control
     if (gArenaDoorClosing)
     {
@@ -4701,37 +4946,65 @@ static void UpdateArena(float dt)
         if (gSwingT >= 0.40f) gSwingActive = false;
     }
 
+    // quick right-hand punch (RMB or F), shorter reach but faster than the pipe
+    if ((IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_F)) && gPunchCd <= 0.0f)
+    {
+        gPunchActive = true;
+        gPunchT = 0.0f;
+        gPunchCd = 0.34f;
+        gPunchHitDone = false;
+        gSynth.SfxPipeWhoosh();
+    }
+    if (gPunchActive)
+    {
+        gPunchT += dt;
+        if (!gPunchHitDone && gPunchT >= 0.045f && gPunchT <= 0.14f)
+        {
+            ResolveSwingHit(true);
+            if (gState != ST_ARENA) return;
+        }
+        if (gPunchT >= 0.28f) gPunchActive = false;
+    }
+
     UpdateHazardsPositions();
-    // one-hit hazards slice the player into two tumbling halves
+    // Saws, hooks and charges now cost HP and knock the player clear. Zero HP is fatal.
     for (int i = 0; i < 3; i++)
     {
-        if (DistXZ(gPlayer.pos, gSaws[i].pos) < gSaws[i].radius + 0.28f)
+        float hitR = gSaws[i].radius + 0.28f;
+        if (DistXZ(gPlayer.pos, gSaws[i].pos) < hitR)
         {
             Vector3 d = V3(gPlayer.pos.x - gSaws[i].pos.x, 0.0f, gPlayer.pos.z - gSaws[i].pos.z);
             float dl = sqrtf(d.x * d.x + d.z * d.z);
             if (dl < 0.01f) { d = V3(1, 0, 0); dl = 1.0f; }
-            SpawnCharacterSlice(-1, V3(gPlayer.pos.x, FLOOR_Y, gPlayer.pos.z), 1.72f, VMul(d, 1.0f / dl));
-            SpawnBurst(V3(gPlayer.pos.x, FLOOR_Y + 0.9f, gPlayer.pos.z), Col(196, 24, 18, 240), 28, 4.8f, 0.55f, 0.95f, -5.0f, PT_GLOW);
-            AddBloodPool(gPlayer.pos, 1.05f);
-            gSynth.SfxSlice();
-            KillPlayerNow("SPINNING FLOOR SAWBLADE", V3(gSaws[i].pos.x, FLOOR_Y + 0.4f, gSaws[i].pos.z));
-            return;
+            Vector3 n = VMul(d, 1.0f / dl);
+            float push = hitR + 0.55f - dl;
+            gPlayer.pos.x += n.x * push;
+            gPlayer.pos.z += n.z * push;
+            CollideArena(gPlayer.pos, 0.38f);
+            gPlayer.pos.y = FLOOR_Y;
+            if (HurtPlayer(42.0f, "SPINNING FLOOR SAWBLADE", V3(gSaws[i].pos.x, FLOOR_Y + 0.4f, gSaws[i].pos.z), VMul(n, 0.45f)))
+            {
+                if (gState != ST_ARENA) return;
+            }
         }
     }
     for (int i = 0; i < 2; i++)
     {
         Vector3 hk = HookKillPoint(i);
-        if (DistXZ(gPlayer.pos, hk) < 0.86f && hk.y < 2.35f)
+        if (DistXZ(gPlayer.pos, hk) < 0.72f && hk.y < 2.35f)
         {
             Vector3 d = V3(gPlayer.pos.x - hk.x, 0.0f, gPlayer.pos.z - hk.z);
             float dl = sqrtf(d.x * d.x + d.z * d.z);
             if (dl < 0.01f) { d = V3(0, 0, 1); dl = 1.0f; }
-            SpawnCharacterSlice(-1, V3(gPlayer.pos.x, FLOOR_Y, gPlayer.pos.z), 1.72f, VMul(d, 1.0f / dl));
-            SpawnBurst(V3(gPlayer.pos.x, FLOOR_Y + 0.9f, gPlayer.pos.z), Col(196, 24, 18, 240), 28, 4.8f, 0.55f, 0.95f, -5.0f, PT_GLOW);
-            AddBloodPool(gPlayer.pos, 1.05f);
-            gSynth.SfxSlice();
-            KillPlayerNow("SWINGING MEAT HOOK", V3(hk.x, hk.y + 0.2f, hk.z));
-            return;
+            Vector3 n = VMul(d, 1.0f / dl);
+            gPlayer.pos.x += n.x * 0.65f;
+            gPlayer.pos.z += n.z * 0.65f;
+            CollideArena(gPlayer.pos, 0.38f);
+            gPlayer.pos.y = FLOOR_Y;
+            if (HurtPlayer(34.0f, "SWINGING MEAT HOOK", V3(hk.x, hk.y + 0.2f, hk.z), VMul(n, 0.40f)))
+            {
+                if (gState != ST_ARENA) return;
+            }
         }
     }
     UpdateAddie(dt);
@@ -4771,12 +5044,41 @@ static void UpdateDeathScreen(float dt)
     }
 }
 
+static void UpdateEscape(float dt)
+{
+    gEscapeT += dt;
+    gArenaT += dt * 0.05f;
+    UpdateSlices(dt * 0.20f);
+    float driving = gEscapeT - ESC_DRIVE_START;
+    if (driving > 0.0f)
+    {
+        // Ease off the curb and roll east down the dirt road toward the nearest town.
+        float accel = SmoothStep(0.0f, 1.4f, driving);
+        gBusDriveSpeed = ESC_BUS_SPEED * accel;
+        gBusX += gBusDriveSpeed * dt;
+        gBusT += dt;
+        UpdateBusSuspension(dt, Clamp01(gBusDriveSpeed / ESC_BUS_SPEED), gBusT);
+    }
+    else
+    {
+        gBusDriveSpeed = 0.0f;
+        UpdateBusSuspension(dt, 0.0f, gBusT);
+    }
+    if (gEscapeT >= ESC_FADE_END)
+    {
+        gState = ST_WIN;
+        gStateTime = 0.0f;
+        gWinTimer = 0.0f;
+        EnableCursor();
+        SetMouseCursor(MOUSE_CURSOR_DEFAULT);
+    }
+}
+
 static void UpdateWinScreen(float dt)
 {
     gWinTimer += dt;
-    gArenaT += dt * 0.11f;
-    UpdateHazardsPositions();
-    UpdateSlices(dt * 0.25f);
+    gArenaT += dt * 0.05f;
+    UpdateSlices(dt * 0.20f);
     if (gWinTimer > 0.9f)
     {
         Vector2 m = GetMousePosition();
@@ -4804,9 +5106,10 @@ static void UpdateWeatherAndAudio(float dt)
         case ST_BUS: tr = 0.02f; ta = 0.13f; rate = 1.4f; break;
         case ST_TOUR: tr = 0.02f; ta = 0.16f; rate = 1.4f; break;
         case ST_LOCKDOWN: tr = 1.0f; ta = 1.0f; rate = 1.9f; break;
-        case ST_ARENA: tr = 1.0f; ta = 1.0f; rate = 2.5f; break;
+        case ST_ARENA: tr = 0.48f; ta = 0.55f; rate = 2.5f; break;
         case ST_DEATH: tr = 1.0f; ta = 1.0f; rate = 2.5f; break;
-        case ST_WIN: tr = 0.46f; ta = 0.32f; rate = 0.75f; break;
+        case ST_ESCAPE: tr = 0.10f; ta = 0.24f; rate = 0.9f; break;
+        case ST_WIN: tr = 0.0f; ta = 0.0f; rate = 0.75f; break;
         default: break;
     }
     float k = 1.0f - expf(-dt * rate);
@@ -4827,14 +5130,21 @@ static void UpdateWeatherAndAudio(float dt)
     else if (gState == ST_LOCKDOWN) { sirenT = 0.165f; windT = 0.52f; }
     else if (gState == ST_ARENA)
     {
-        sirenT = gShieldUp ? 0.135f : 0.095f;
-        windT = 0.40f;
+        sirenT = gShieldUp ? 0.095f : 0.070f;
+        windT = 0.36f;
         float minD = 99.0f;
         for (int i = 0; i < 3; i++) minD = fminf(minD, DistXZ(gPlayer.pos, gSaws[i].pos));
-        sawT = 0.075f + 0.20f * (1.0f - Clamp01((minD - 1.4f) / 15.0f));
+        sawT = 0.055f + 0.16f * (1.0f - Clamp01((minD - 1.4f) / 15.0f));
     }
     else if (gState == ST_DEATH) { sirenT = 0.035f; windT = 0.25f; }
-    else if (gState == ST_WIN) { windT = 0.24f; }
+    else if (gState == ST_ESCAPE)
+    {
+        float drive = (gEscapeT >= ESC_DRIVE_START) ? Clamp01(0.25f + gBusDriveSpeed / ESC_BUS_SPEED) : 0.0f;
+        engineT = 0.80f * drive;
+        gSynth.enginePitch = 0.76f + 0.16f * drive + 0.04f * sinf(gBusT * 5.3f);
+        windT = 0.20f;
+    }
+    else if (gState == ST_WIN) { windT = 0.0f; }
     gSynth.engineTarget = engineT;
     gSynth.sirenTarget = sirenT;
     gSynth.sawTarget = sawT;
@@ -4889,18 +5199,19 @@ static void UpdateCameraAndEnv(float dt)
     else if (gState == ST_BUS)
     {
         Vector3 root = BusRootPos();
-        pos = V3(root.x + gBusLocalPlayer.x, root.y + 1.04f + 1.53f, root.z + gBusLocalPlayer.z);
-        Vector3 fw = ForwardFromYawPitch(gBusYaw, 0.015f);
+        Vector3 localEye = V3(gBusLocalPlayer.x, gBusLocalPlayer.y + 1.53f + gBusJumpH, gBusLocalPlayer.z);
+        pos = VAdd(root, BusTiltVec(localEye));
+        Vector3 fw = BusTiltVec(ForwardFromYawPitch(gBusYaw, gBusPitch));
         tgt = VAdd(pos, VMul(fw, 3.0f));
-        up = VNorm(V3(sinf(gBusT * 6.3f) * 0.012f, 1.0f, 0.0f));
-        fovy = 68.0f;
+        up = VNorm(BusTiltVec(V3(0.0f, 1.0f, 0.0f)));
+        fovy = 84.0f;
     }
     else if (gState == ST_TOUR)
     {
         float bob = sinf(gPlayer.bobPhase * 2.0f) * gPlayer.bobAmount * 0.72f;
         pos = V3(gPlayer.pos.x, gPlayer.pos.y + EYE_HEIGHT + bob, gPlayer.pos.z);
         tgt = VAdd(pos, VMul(ForwardFromYawPitch(gPlayer.yaw, gPlayer.pitch), 5.0f));
-        fovy = 64.0f;
+        fovy = 78.0f;
     }
     else if (gState == ST_LOCKDOWN)
     {
@@ -4934,7 +5245,7 @@ static void UpdateCameraAndEnv(float dt)
         tgt = VAdd(pos, VMul(f3, 5.0f));
         pos.x += sinf(gArenaT * 36.0f) * gPlayer.bobAmount * 0.08f;
         ApplyCamShake(pos, tgt, gCamShake);
-        fovy = 75.0f;
+        fovy = 90.0f;
     }
     else if (gState == ST_DEATH)
     {
@@ -4951,7 +5262,46 @@ static void UpdateCameraAndEnv(float dt)
         float slamShake = 0.0f;
         if (e > 0.50f && e < 1.05f) slamShake = (1.0f - Clamp01((e - 0.50f) / 0.55f)) * 1.6f;
         ApplyCamShake(pos, tgt, gCamShake * 0.7f + slamShake);
-        fovy = LerpF(75.0f, 39.0f, zt) + sinf(e * 55.0f) * 0.8f * slamShake;
+        fovy = LerpF(90.0f, 39.0f, zt) + sinf(e * 55.0f) * 0.8f * slamShake;
+    }
+    else if (gState == ST_ESCAPE)
+    {
+        float t = gEscapeT;
+        if (t < ESC_WALK_OUT)
+        {
+            // First-person walk out through the barn door.
+            float k = SmoothStep(0.0f, ESC_WALK_OUT, t);
+            Vector3 a = V3(22.0f, FLOOR_Y + EYE_HEIGHT, -5.4f);
+            Vector3 b = V3(22.0f, TerrainH(22.0f, 3.0f) + EYE_HEIGHT, 3.0f);
+            pos = VLerp(a, b, k);
+            pos.y += fabsf(sinf(t * 8.5f)) * 0.035f;
+            Vector3 look = VNorm(V3(0.0f, -0.10f + 0.03f * sinf(t * 4.2f), 1.0f));
+            tgt = VAdd(pos, VMul(look, 5.0f));
+            fovy = 78.0f;
+        }
+        else if (t < ESC_DRIVE_START)
+        {
+            // Walk across the yard toward the parked school bus.
+            float k = SmoothStep(ESC_WALK_OUT, ESC_DRIVE_START, t);
+            Vector3 a = V3(22.0f, TerrainH(22.0f, 3.0f) + EYE_HEIGHT, 3.0f);
+            Vector3 b = V3(23.7f, TerrainH(23.7f, 28.8f) + EYE_HEIGHT, 28.8f);
+            pos = VLerp(a, b, k);
+            pos.y += fabsf(sinf(t * 8.5f)) * 0.03f * (1.0f - k);
+            Vector3 look = VNorm(V3(0.25f * k, -0.08f - 0.02f * sinf((t - ESC_WALK_OUT) * 3.8f), 1.0f));
+            tgt = VAdd(pos, VMul(look, 5.0f));
+            fovy = 78.0f;
+        }
+        else
+        {
+            // Behind the wheel: cockpit view while the bus pulls away to town.
+            Vector3 root = BusRootPos();
+            Vector3 localEye = V3(3.02f, 1.04f + EYE_HEIGHT + 0.04f, 0.40f);
+            pos = VAdd(root, BusTiltVec(localEye));
+            Vector3 localFw = VNorm(V3(1.0f, -0.050f + 0.010f * sinf(gBusT * 4.7f), 0.026f * sinf(gBusT * 2.9f)));
+            tgt = VAdd(pos, VMul(BusTiltVec(localFw), 5.0f));
+            up = VNorm(BusTiltVec(V3(0.0f, 1.0f, 0.0f)));
+            fovy = 84.0f;
+        }
     }
     else if (gState == ST_WIN)
     {
@@ -4989,15 +5339,35 @@ static void UpdateCameraAndEnv(float dt)
         gEnv.sunColor = V3(0.74f, 0.70f, 0.65f); gEnv.ambient = V3(0.40f, 0.39f, 0.37f);
         gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
     }
-    else if (gState == ST_LOCKDOWN || gState == ST_ARENA || gState == ST_DEATH)
+    else if (gState == ST_LOCKDOWN)
+    {
+        gEnv.fog = fog2; gEnv.fogDensity = 0.022f; gEnv.wetness = 0.90f; gEnv.beaconPower = 1.25f;
+        gEnv.sunColor = V3(0.36f, 0.12f, 0.10f); gEnv.ambient = V3(0.30f, 0.17f, 0.16f);
+        gEnv.sunDir = VNorm(V3(-0.25f, 0.85f, 0.30f));
+    }
+    else if (gState == ST_ARENA)
+    {
+        // Much brighter, clearer arena so saws, hooks and Addie are easy to read.
+        gEnv.fog = V3(0.30f, 0.22f, 0.20f); gEnv.fogDensity = 0.008f; gEnv.wetness = 0.72f; gEnv.beaconPower = 0.75f;
+        gEnv.sunColor = V3(0.78f, 0.64f, 0.58f); gEnv.ambient = V3(0.56f, 0.52f, 0.50f);
+        gEnv.sunDir = VNorm(V3(-0.25f, 0.85f, 0.30f));
+    }
+    else if (gState == ST_DEATH)
     {
         gEnv.fog = fog2; gEnv.fogDensity = 0.022f; gEnv.wetness = 1.0f; gEnv.beaconPower = 1.25f;
         gEnv.sunColor = V3(0.36f, 0.12f, 0.10f); gEnv.ambient = V3(0.30f, 0.17f, 0.16f);
         gEnv.sunDir = VNorm(V3(-0.25f, 0.85f, 0.30f));
     }
+    else if (gState == ST_ESCAPE)
+    {
+        // Cold morning mist outside as the bus pulls away.
+        gEnv.fog = fogMist; gEnv.fogDensity = 0.030f; gEnv.wetness = 0.78f; gEnv.beaconPower = 0.15f;
+        gEnv.sunColor = V3(0.80f, 0.78f, 0.74f); gEnv.ambient = V3(0.48f, 0.47f, 0.45f);
+        gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
+    }
     else if (gState == ST_WIN)
     {
-        gEnv.fog = V3(0.22f, 0.065f, 0.06f); gEnv.fogDensity = 0.017f; gEnv.wetness = 0.9f; gEnv.beaconPower = 0.9f;
+        gEnv.fog = V3(0.48f, 0.38f, 0.34f); gEnv.fogDensity = 0.018f; gEnv.wetness = 0.9f; gEnv.beaconPower = 0.9f;
         gEnv.sunColor = V3(0.42f, 0.20f, 0.17f); gEnv.ambient = V3(0.30f, 0.19f, 0.18f);
         gEnv.sunDir = VNorm(V3(-0.25f, 0.85f, 0.30f));
     }
@@ -5008,7 +5378,8 @@ static void UpdateCameraAndEnv(float dt)
     gEnv.redAlert = Clamp01(gWeatherRed);
     gEnv.rainPost = Clamp01(gWeatherRain);
     gEnv.death = (gState == ST_DEATH) ? gDeathTint : 0.0f;
-    gEnv.damage = (gState == ST_DEATH) ? (0.35f + 0.35f * gDeathTint) * (1.0f - Clamp01(gDeathTimer / 2.0f)) : 0.0f;
+    gEnv.damage = (gState == ST_DEATH) ? (0.35f + 0.35f * gDeathTint) * (1.0f - Clamp01(gDeathTimer / 2.0f))
+                 : ((gState == ST_ARENA) ? gPlayerHurtFlash * 0.55f : 0.0f);
     gEnv.flash = gScreenFlash;
 }
 
@@ -5019,6 +5390,7 @@ static void UploadWorldUniforms()
     SetF1(gLocs.redAlert, gEnv.redAlert);
     SetF1(gLocs.rain, gEnv.rainPost);
     SetF1(gLocs.wetness, gEnv.wetness);
+    SetF1(gLocs.shine, 0.0f);
     SetF1(gLocs.fogDensity, gEnv.fogDensity);
     SetF1(gLocs.beaconPower, gEnv.beaconPower);
     SetF1(gLocs.uvScale, 1.0f);
@@ -5048,6 +5420,7 @@ static void DrawCharacterBillboard(int idx, Vector3 center, float height, Color 
 
 static void DrawGeneratorsOpaque()
 {
+    SetF1(gLocs.shine, 0.55f);
     for (int i = 0; i < 3; i++)
     {
         Vector3 p = gGens[i].pos;
@@ -5074,6 +5447,7 @@ static void DrawGeneratorsOpaque()
         // dial plate
         DrawModelEx(gDynCube, V3(p.x, p.y + 0.82f, p.z + 0.58f), V3(0, 1, 0), 0, V3(0.72f, 0.28f, 0.04f), Col(30, 30, 30));
     }
+    SetF1(gLocs.shine, 0.0f);
 }
 
 static void DrawGeneratorsEmissive()
@@ -5098,14 +5472,16 @@ static void DrawGeneratorsEmissive()
 
 static void DrawArenaHazardGeo()
 {
-    // spinning saws
+    // spinning saws, polished steel
     float prevEm = 0.32f;
     SetF1(gLocs.emissive, prevEm);
+    SetF1(gLocs.shine, 0.90f);
     for (int i = 0; i < 3; i++)
     {
         DrawModelEx(gSawModel, gSaws[i].pos, V3(0, 1, 0), gSaws[i].spinDeg, V3(gSaws[i].radius, 1.0f, gSaws[i].radius), WHITE);
     }
     SetF1(gLocs.emissive, 0.0f);
+    SetF1(gLocs.shine, 0.0f);
     // swinging chains and hooks
     for (int i = 0; i < 2; i++)
     {
@@ -5128,11 +5504,23 @@ static void DrawArenaHazardGeo()
         DrawCylinderEx(p2, p3, 0.075f, 0.05f, 8, Col(146, 134, 114, 255));
         DrawCylinderEx(p3, p4, 0.05f, 0.012f, 8, Col(190, 180, 158, 255));
     }
+    // bright warning rings on the floor make every saw and hook easier to read and dodge
+    SetF1(gLocs.emissive, 0.55f);
+    for (int i = 0; i < 3; i++)
+        DrawCircle3D(V3(gSaws[i].pos.x, FLOOR_Y + 0.075f, gSaws[i].pos.z), gSaws[i].radius + 0.34f, V3(1, 0, 0), 90.0f, Color{255, 150, 40, 210});
+    for (int i = 0; i < 2; i++)
+    {
+        Vector3 hk = HookKillPoint(i);
+        DrawCircle3D(V3(hk.x, FLOOR_Y + 0.07f, hk.z), 0.76f, V3(1, 0, 0), 90.0f, Color{255, 82, 44, 175});
+        DrawCircle3D(V3(hk.x, FLOOR_Y + 0.075f, hk.z), 0.42f, V3(1, 0, 0), 90.0f, Color{255, 190, 70, 215});
+    }
+    SetF1(gLocs.emissive, 0.0f);
 }
 
 static void DrawFirstPersonPipe()
 {
     if (gState != ST_ARENA) return;
+    if (gPunchActive) return;
     Vector3 f3 = VNorm(VSub(gCam.target, gCam.position));
     Vector3 r3 = VNorm(VCross(f3, V3(0, 1, 0)));
     Vector3 u3 = VNorm(VCross(r3, f3));
@@ -5162,6 +5550,29 @@ static void DrawFirstPersonPipe()
     // grip wrap
     Vector3 ga = VAdd(start, VMul(v, 0.05f)), gb = VAdd(start, VMul(v, 0.20f));
     DrawCylinderEx(ga, gb, 0.060f, 0.060f, 8, Col(54, 40, 30, 255));
+}
+
+static void DrawFirstPersonFist()
+{
+    if (gState != ST_ARENA || !gPunchActive) return;
+    Vector3 f3 = VNorm(VSub(gCam.target, gCam.position));
+    Vector3 r3 = VNorm(VCross(f3, V3(0, 1, 0)));
+    Vector3 u3 = VNorm(VCross(r3, f3));
+    float p = Clamp01(gPunchT / 0.28f);
+    float ext = SmoothStep(0.0f, 0.42f, p) * (1.0f - 0.55f * SmoothStep(0.50f, 1.0f, p));
+    Vector3 eye = gCam.position;
+    Vector3 shoulder = VAdd(eye, VAdd(VMul(r3, 0.60f), VAdd(VMul(u3, -0.56f), VMul(f3, 0.08f))));
+    Vector3 fist = VAdd(eye, VAdd(VMul(r3, 0.43f - 0.31f * ext), VAdd(VMul(u3, -0.36f + 0.17f * ext), VMul(f3, 0.42f + 0.46f * ext))));
+    Color skin = Col(208, 152, 116, 255), skinD = Col(168, 112, 84, 255), sleeve = Col(52, 66, 82, 255), cuff = Col(214, 204, 184, 255);
+    DrawCylinderEx(shoulder, fist, 0.074f, 0.066f, 10, skin);
+    Vector3 cuffA = VLerp(shoulder, fist, 0.16f);
+    Vector3 cuffB = VLerp(shoulder, fist, 0.24f);
+    DrawCylinderEx(shoulder, cuffA, 0.108f, 0.102f, 10, sleeve);
+    DrawCylinderEx(cuffA, cuffB, 0.098f, 0.094f, 10, cuff);
+    DrawSphereEx(fist, 0.094f, 8, 10, skin);
+    DrawSphereEx(VAdd(fist, VAdd(VMul(r3, -0.048f), VMul(u3, 0.032f))), 0.036f, 6, 8, skinD);
+    DrawSphereEx(VAdd(fist, VMul(u3, 0.047f)), 0.037f, 6, 8, skinD);
+    DrawSphereEx(VAdd(fist, VAdd(VMul(r3, 0.050f), VMul(u3, 0.028f))), 0.035f, 6, 8, skinD);
 }
 
 static void DrawWorldShadows(Vector3 busRoot, bool arenaView)
@@ -5217,8 +5628,8 @@ static void RenderWorld(float dt)
     SetF1(gLocs.alpha, 1.0f);
     SetF1(gLocs.emissive, 0.0f);
 
-    Vector3 busRoot = (gState == ST_BUS) ? BusRootPos() : BUS_PARKED;
-    bool arenaView = (gState == ST_ARENA || gState == ST_DEATH || gState == ST_WIN);
+    Vector3 busRoot = (gState == ST_BUS || gState == ST_ESCAPE) ? BusRootPos() : BUS_PARKED;
+    bool arenaView = (gState == ST_ARENA || gState == ST_DEATH);
 
     // ---- opaque merged world (each surface gets its generated tiled texture) ----
     SetF1(gLocs.uvScale, 1.0f);
@@ -5228,9 +5639,11 @@ static void RenderWorld(float dt)
     SetF1(gLocs.uvScale, 2.0f);
     DrawModel(gFarmModel, V3(0, 0, 0), 1.0f, WHITE);
     DrawModel(gSlaughterModel, V3(0, 0, 0), 1.0f, WHITE);
-    // Bus body is drawn double-sided so its roof, walls and floor stay visible from inside.
+    // Bus body is drawn double-sided and shiny so its roof, walls and metal trim catch light.
     rlDisableBackfaceCulling();
-    DrawModelEx(gBusModel, busRoot, V3(0, 1, 0), 0.0f, V3(1, 1, 1), WHITE);
+    SetF1(gLocs.shine, 1.0f);
+    DrawBusTiltedModel(gBusModel, busRoot);
+    SetF1(gLocs.shine, 0.0f);
     rlEnableBackfaceCulling();
     SetF1(gLocs.uvScale, 1.5f);
     float doorY = FLOOR_Y + 4.45f * 0.5f;
@@ -5248,7 +5661,9 @@ static void RenderWorld(float dt)
     BeginBlendMode(BLEND_ALPHA);
     rlDisableDepthMask();
     rlDisableBackfaceCulling();
-    DrawModelEx(gBusGlassModel, busRoot, V3(0, 1, 0), 0.0f, V3(1, 1, 1), WHITE);
+    SetF1(gLocs.shine, 0.80f);
+    DrawBusTiltedModel(gBusGlassModel, busRoot);
+    SetF1(gLocs.shine, 0.0f);
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
     EndBlendMode();
@@ -5258,7 +5673,7 @@ static void RenderWorld(float dt)
     SetF1(gLocs.emissive, 1.0f);
     DrawModel(gFarmEmModel, V3(0, 0, 0), 1.0f, WHITE);
     rlDisableBackfaceCulling();
-    DrawModelEx(gBusEmModel, busRoot, V3(0, 1, 0), 0.0f, V3(1, 1, 1), WHITE);
+    DrawBusTiltedModel(gBusEmModel, busRoot);
     rlEnableBackfaceCulling();
     // flickering emergency beacons
     float bNorm = Clamp01(gEnv.beaconPower / 1.25f);
@@ -5279,12 +5694,12 @@ static void RenderWorld(float dt)
         rlDisableDepthMask();
         for (int s = -1; s <= 1; s += 2)
         {
-            Vector3 head = VAdd(busRoot, V3(4.86f, 1.56f, (float)s * 0.96f));
-            Vector3 dir = VAdd(busRoot, V3(11.8f, 0.02f, (float)s * 1.15f));
-            Vector3 dir2 = VAdd(busRoot, V3(10.2f, 0.08f, (float)s * 1.55f));
+            Vector3 head = VAdd(busRoot, BusTiltVec(V3(4.86f, 1.56f, (float)s * 0.96f)));
+            Vector3 dir = VAdd(busRoot, BusTiltVec(V3(11.8f, 0.02f, (float)s * 1.15f)));
+            Vector3 dir2 = VAdd(busRoot, BusTiltVec(V3(10.2f, 0.08f, (float)s * 1.55f)));
             DrawCylinderEx(head, dir, 0.16f, 1.95f, 16, Color{255, 212, 132, 10});
             DrawCylinderEx(head, dir2, 0.14f, 1.15f, 14, Color{255, 228, 156, 9});
-            DrawCylinderEx(head, VAdd(busRoot, V3(7.4f, 1.10f, (float)s * 1.0f)), 0.12f, 0.5f, 12, Color{255, 240, 190, 13});
+            DrawCylinderEx(head, VAdd(busRoot, BusTiltVec(V3(7.4f, 1.10f, (float)s * 1.0f))), 0.12f, 0.5f, 12, Color{255, 240, 190, 13});
             DrawSphereEx(head, 0.17f, 8, 10, Color{255, 236, 178, 80});
         }
         rlEnableDepthMask();
@@ -5301,7 +5716,7 @@ static void RenderWorld(float dt)
             if (!gChars[i].alive || gBusNpcOff[i]) continue;
             float h = 1.18f;
             Vector3 local = BusCharLocalCenter(i, h);
-            Vector3 wc = VAdd(busRoot, V3(local.x, local.y + 0.015f * sinf(gBusT * 11.0f + (float)i), local.z));
+            Vector3 wc = VAdd(busRoot, BusTiltVec(V3(local.x, local.y + 0.015f * sinf(gBusT * 11.0f + (float)i), local.z)));
             DrawCharacterBillboard(i, wc, h, (i == 2) ? Color{255, 244, 224, 255} : WHITE);
         }
         // phone kid tumbling out the window onto the road (real-time physics)
@@ -5395,6 +5810,7 @@ static void RenderWorld(float dt)
 
     DrawParticles(gCam);
     DrawFirstPersonPipe();
+    DrawFirstPersonFist();
     EndMode3D();
     EndTextureMode();
 }
@@ -5598,7 +6014,7 @@ static void DrawRadar()
 
 static void DrawHUD()
 {
-    if (gState == ST_TITLE || gState == ST_SETUP || gState == ST_DEATH || gState == ST_WIN) return;
+    if (gState == ST_TITLE || gState == ST_SETUP || gState == ST_DEATH || gState == ST_ESCAPE || gState == ST_WIN) return;
     float s = gUiS;
     float pw = 276.0f * s, ph = 66.0f * s, gap = 8.0f * s;
     float x = gW - 20.0f * s - pw, y = 16.0f * s;
@@ -5627,13 +6043,36 @@ static void DrawHUD()
     Rectangle b3 = Rectangle{x, y, pw, 60.0f * s};
     DrawHudPanel(b3, alert);
     DrawBlockRaw("WEAPON", x + 12.0f * s, y + 8.0f * s, 2.35f * s, labelCol, black, outlinePx);
-    const char *wpn = (gState == ST_ARENA) ? "STEEL PIPE" : "NONE";
-    DrawBlockRight(wpn, x + pw - 12.0f * s, y + 29.0f * s, 3.25f * s, gState == ST_ARENA ? Col(236, 210, 170, 255) : fill, black, outlinePx);
+    const char *wpn = (gState == ST_ARENA) ? "PIPE + FISTS" : "FISTS";
+    DrawBlockRight(wpn, x + pw - 12.0f * s, y + 29.0f * s, 2.85f * s, fill, black, outlinePx);
+
+    // HP BAR
+    y += 60.0f * s + gap;
+    Rectangle b4 = Rectangle{x, y, pw, 62.0f * s};
+    DrawHudPanel(b4, alert);
+    DrawBlockRaw("HP", x + 12.0f * s, y + 8.0f * s, 2.35f * s, labelCol, black, outlinePx);
+    char hbuf[24];
+    snprintf(hbuf, sizeof(hbuf), "%d / %d", (int)ceilf(fmaxf(0.0f, gPlayerHp)), (int)PLAYER_MAX_HP);
+    DrawBlockRight(hbuf, x + pw - 12.0f * s, y + 8.0f * s, 2.05f * s, fill, black, outlinePx);
+    float hpFrac = Clamp01(gPlayerHp / PLAYER_MAX_HP);
+    Rectangle hpBar = Rectangle{x + 12.0f * s, y + 36.0f * s, pw - 24.0f * s, 14.0f * s};
+    DrawRectangleRec(hpBar, Col(28, 22, 18, 238));
+    Color hpCol = (hpFrac > 0.55f) ? Col(104, 190, 108, 255) : (hpFrac > 0.28f ? Col(230, 176, 74, 255) : Col(214, 70, 52, 255));
+    if (gPlayerHurtFlash > 0.0f) hpCol = ColScale(hpCol, 0.62f + 0.38f * sinf(gWorldTime * 30.0f));
+    DrawRectangleRec(Rectangle{hpBar.x, hpBar.y, hpBar.width * hpFrac, hpBar.height}, hpCol);
+    for (int k = 1; k < 4; k++)
+        DrawRectangleRec(Rectangle{hpBar.x + hpBar.width * (float)k * 0.25f, hpBar.y, 1.0f * s, hpBar.height}, Color{20, 16, 13, 150});
+    DrawRectangleRec(Rectangle{hpBar.x, hpBar.y, hpBar.width, 2.0f * s}, Color{255, 255, 255, 48});
 
     // minimal objective line top-left
     std::string obj;
     if (gState == ST_BUS) obj = gBusArrived ? (gBusExitStage == 2 ? "MR. BARNABY IS DRAGGING YOU OFF" : "WALK OFF THE BUS") : "RIDE TO ADDIE'S FARM";
-    else if (gState == ST_TOUR) obj = gTourDone ? (gBarnabyChasing ? "GET INSIDE THE BARN!" : "ENTER THE BARN") : "FOLLOW MR. BARNABY";
+    else if (gState == ST_TOUR)
+    {
+        if (gBarnabyDragging) obj = gBarnabyReturning ? "MR. BARNABY IS BRINGING YOU BACK" : "BEING DRAGGED INSIDE";
+        else if (gBarnabyChasing) obj = gTourDone ? "GET INSIDE THE BARN!" : "STAY NEAR MR. BARNABY!";
+        else obj = gTourDone ? "ENTER THE BARN" : "FOLLOW MR. BARNABY";
+    }
     else if (gState == ST_ARENA)
     {
         char ob[64];
@@ -5670,19 +6109,19 @@ static void DrawInteractionPrompt()
         if (gBusArrived && gBusExitStage == 1) DrawPromptStrip("[W] WALK OFF THE BUS WITH EVERYONE", 18.0f, Col(236, 224, 198, 240));
         else if (gBusArrived && gBusExitStage == 2) DrawPromptStrip("MR. BARNABY HAS YOU! NO LAGGING!", 18.0f, Col(236, 224, 198, 240));
         else if (gInteractNpc >= 0 && !gBusArrived) DrawPromptStrip("[E] TALK TO " + UpperStr(gChars[gInteractNpc].name), 18.0f, Col(236, 210, 172, 245));
-        else if (!gBusArrived && gStateTime < 16.0f) DrawPromptStrip("MOUSE LOOK  /  WASD WALK THE AISLE  /  [E] TALK", 18.0f, Col(214, 198, 170, 230));
+        else if (!gBusArrived && gStateTime < 16.0f) DrawPromptStrip("MOUSE / WASD / SPACE JUMP / E TALK", 18.0f, Col(214, 198, 170, 230));
     }
     else if (gState == ST_TOUR)
     {
-        if (gBarnabyDragging) DrawPromptStrip("MR. BARNABY HAS YOU! NO LAGGING!", 18.0f, Col(238, 216, 186, 240));
-        else if (gBarnabyChasing) DrawPromptStrip("RUN TO THE BARN DOOR! MR. BARNABY IS CHASING YOU!", 18.0f, Col(238, 216, 186, 240));
+        if (gBarnabyDragging) DrawPromptStrip(gBarnabyReturning ? "MR. BARNABY IS BRINGING YOU BACK!" : "MR. BARNABY HAS YOU! NO LAGGING!", 18.0f, Col(238, 216, 186, 240));
+        else if (gBarnabyChasing) DrawPromptStrip(gTourDone ? "RUN TO THE BARN DOOR! MR. BARNABY IS CHASING YOU!" : "MR. BARNABY IS COMING TO GET YOU!", 18.0f, Col(238, 216, 186, 240));
         else if (gTourDone) DrawPromptStrip("WALK INTO THE BARN DOOR", 18.0f, Col(236, 224, 198, 240));
         else if (gInteractMode == IM_TALK && gInteractNpc >= 0) DrawPromptStrip("[E] TALK TO " + UpperStr(gChars[gInteractNpc].name), 18.0f, Col(236, 210, 172, 245));
-        else if (gStateTime < 7.0f) DrawPromptStrip("MOUSE LOOK  /  WASD MOVE  /  SHIFT SPRINT", 18.0f, Col(214, 198, 170, 230));
+        else if (gStateTime < 7.0f) DrawPromptStrip("MOUSE / WASD / SHIFT SPRINT", 18.0f, Col(214, 198, 170, 230));
     }
     else if (gState == ST_ARENA)
     {
-        if (gStateTime < 9.0f) DrawPromptStrip("MOUSE LOOK  /  WASD MOVE  /  SHIFT SPRINT  /  LMB SWING PIPE", 66.0f, Col(226, 208, 178, 230));
+        if (gStateTime < 11.0f) DrawPromptStrip("WASD / LMB PIPE / RMB OR F PUNCH", 66.0f, Col(226, 208, 178, 230));
     }
 }
 
@@ -5867,10 +6306,10 @@ static void DrawTitleScreen()
             ty += DrawWrappedLeft(bodyText, tx, ty, body, innerW, lh, Col(234, 224, 204, 255), 1.0f);
             ty += 12.0f * s;
         };
-        section("ACT I  -  BUS RIDE + FARM TOUR", "MOUSE looks. WASD walks. Walk up to a classmate or Mr. Barnaby and press E to talk. Press 1, 2 or 3 to choose a reply. When the bus stops, walk out the front door with everyone. Stay on the bus and Mr. Barnaby drags you out.");
-        section("ACT II  -  LOCKDOWN", "Everyone follows Mr. Barnaby to the barn. Walk into the barn door to go inside. Lag behind and Mr. Barnaby chases you and puts you in himself. Inside, Addie locks the doors and your classmates panic in real time.");
-        section("ACT III  -  DEADLY REVENGE", "MOUSE looks. WASD moves. SHIFT sprints. LEFT CLICK swings the pipe. Smash all 3 glowing lock generators to drop Addie's shield, then hit Addie 3 times. Saws and hooks slice classmates in half and kill you in one hit.");
-        section("TIPS", "Keep moving. Listen for the charge wind-up. Radar: green squares are generators, red is Addie.");
+        section("ACT I  -  BUS RIDE + FARM TOUR", "MOUSE looks all around. WASD walks. SPACE jumps on the bus. E talks; press 1, 2 or 3 to reply. When the bus stops, walk out with everyone, or Mr. Barnaby drags you out.");
+        section("ACT II  -  LOCKDOWN", "Follow Mr. Barnaby. Stray too far and he grabs you and brings you back. Walk into the barn door to go inside; lag at the end and he drags you in. Addie locks the doors and your classmates panic.");
+        section("ACT III  -  DEADLY REVENGE", "MOUSE looks, WASD moves, SHIFT sprints. LMB swings the pipe; RMB or F punches. Smash 3 generators, then hit Addie 3 times. Saws, hooks and charges cost HP; at 0 HP you die.");
+        section("TIPS", "Keep moving. Watch the bright floor rings around saws and hooks. Radar: green squares are generators, red is Addie.");
         DrawPlankButton(ControlsCloseRect(), "CLOSE", 735u, true);
     }
 }
@@ -6202,47 +6641,55 @@ static void DrawDeathScreen()
     }
 }
 
+static void DrawEscapeOverlay()
+{
+    float t = gEscapeT;
+    if (t < ESC_WALK_OUT) DrawPromptStrip("YOU WALK OUT OF ADDIE'S SLAUGHTERHOUSE", 650.0f, Col(240, 228, 208, 240));
+    else if (t < ESC_DRIVE_START) DrawPromptStrip("WALK TO THE SCHOOL BUS", 650.0f, Col(240, 228, 208, 240));
+    else DrawPromptStrip("DRIVING THE SCHOOL BUS TO THE NEAREST TOWN...", 650.0f, Col(240, 228, 208, 240));
+    float fade = SmoothStep(ESC_FADE_START, ESC_FADE_END - 0.35f, t);
+    if (fade > 0.001f)
+        DrawRectangle(0, 0, (int)gW, (int)gH, Color{255, 255, 255, (unsigned char)(255.0f * fade)});
+}
+
 static void DrawWinScreen()
 {
     float s = gUiS;
     float t = gWinTimer;
-    int oa = (int)(Clamp01(t / 0.9f) * 136.0f);
-    DrawRectangle(0, 0, (int)gW, (int)gH, Color{16, 5, 4, (unsigned char)oa});
-    float appear = t - 0.30f;
-    if (appear > 0.0f)
+    // The ending fades to pure white: bright, calm, no dark overlay.
+    DrawRectangle(0, 0, (int)gW, (int)gH, Color{250, 247, 240, 255});
+    DrawRectangle(0, 0, (int)gW, (int)(18.0f * s), Color{226, 214, 196, 255});
+    DrawRectangle(0, (int)gH - (int)(18.0f * s), (int)gW, (int)(18.0f * s), Color{226, 214, 196, 255});
+    float alpha = Clamp01(t / 0.45f);
+    if (alpha <= 0.0f) return;
+    unsigned char a = (unsigned char)(255.0f * alpha);
+    float cx = gUiX + gW * 0.5f;
+    auto centered = [&](const std::string &text, float y, float px, Color fill, Color outline, float outlinePx, float gap = 0.0f)
     {
-        float sk = Clamp01(appear / 0.26f);
-        float px = 13.6f * s * (1.0f + 0.9f * (1.0f - sk) * (1.0f - sk));
-        float gap = 13.0f * s * (1.0f + 0.9f * (1.0f - sk) * (1.0f - sk));
-        std::string title = "ADDIE IS DEAD";
-        float w = BlockWidth(title, px, gap);
-        float cx = gUiX + gW * 0.5f + sinf(t * 52.0f) * (1.0f - sk) * 13.0f * s;
-        float cy = gUiY + 158.0f * s;
-        DrawBlockRaw(title, cx - w * 0.5f, cy - 3.5f * px, px, Col(238, 226, 200, 255), Color{6, 4, 4, 255}, 5.2f * s, Col(112, 22, 16, 242), 5.0f * s, gap);
-    }
-    if (t > 0.62f)
-    {
-        std::string forLine = FormatText("FOR {friend}. SONOMA COUNTY IS QUIET AGAIN.");
-        float px = 3.05f * s;
-        float w = BlockWidth(forLine, px);
-        if (w > 1120.0f * s) { px *= (1120.0f * s) / w; w = BlockWidth(forLine, px); }
-        float cx = gUiX + gW * 0.5f;
-        DrawBlockRaw(forLine, cx - w * 0.5f, gUiY + 258.0f * s, px, Col(255, 206, 116, 255), Color{8, 6, 5, 255}, 3.0f * s, Col(36, 8, 6, 210), 2.5f * s);
-        DrawRectangle((int)(cx - 280.0f * s), (int)(gUiY + 308.0f * s), (int)(560.0f * s), (int)(5.0f * s), Col(118, 82, 52, 235));
-        DrawRectangle((int)(cx - 280.0f * s), (int)(gUiY + 308.0f * s), (int)(90.0f * s), (int)(5.0f * s), Col(196, 152, 92, 235));
-        char line1[96], line2[96];
-        snprintf(line1, sizeof(line1), "FRIENDS AVENGED: %d / 8", 8 - FriendsAliveCount());
-        snprintf(line2, sizeof(line2), "FRIENDSHIP BOND: %d", gBond);
-        DrawBlockRaw(line1, cx - BlockWidth(line1, 3.0f * s) * 0.5f, gUiY + 326.0f * s, 3.0f * s, Col(236, 224, 200, 255), Color{8, 6, 5, 255}, 2.8f * s);
-        DrawBlockRaw(line2, cx - BlockWidth(line2, 3.0f * s) * 0.5f, gUiY + 360.0f * s, 3.0f * s, Col(236, 224, 200, 255), Color{8, 6, 5, 255}, 2.8f * s);
-        DrawBlockRaw("MR. BARNABY IS STILL MISSING.", cx - BlockWidth("MR. BARNABY IS STILL MISSING.", 2.55f * s) * 0.5f, gUiY + 398.0f * s, 2.55f * s, Col(232, 158, 132, 235), Color{8, 6, 5, 255}, 2.2f * s);
-        DrawBlockRaw("THE SCHOOL BUS LEAVES SONOMA COUNTY ALONE.", cx - BlockWidth("THE SCHOOL BUS LEAVES SONOMA COUNTY ALONE.", 2.1f * s) * 0.5f, gUiY + 440.0f * s, 2.1f * s, Col(206, 184, 160, 225), Color{8, 6, 5, 255}, 2.2f * s);
-    }
+        float w = BlockWidth(text, px, gap);
+        if (w > 1140.0f * s) { px *= (1140.0f * s) / w; gap *= (1140.0f * s) / w; w = BlockWidth(text, px, gap); }
+        fill.a = a; outline.a = (unsigned char)((int)outline.a * alpha);
+        DrawBlockRaw(text, cx - w * 0.5f, gUiY + y * s, px, fill, outline, outlinePx, Color{0, 0, 0, 0}, 0.0f, gap);
+    };
+    centered("YOU SURVIVED", 108.0f, 11.8f * s, Col(128, 28, 22, 255), Col(250, 247, 240, 255), 3.5f * s, 11.0f * s);
+    centered("ADDIE'S SLAUGHTERHOUSE IS QUIET.", 232.0f, 3.2f * s, Col(58, 36, 26, 255), Color{0, 0, 0, 0}, 0.0f);
+    centered("YOU WALKED OUT AND DROVE THE SCHOOL BUS TO THE NEAREST TOWN.", 280.0f, 2.25f * s, Col(98, 64, 44, 255), Color{0, 0, 0, 0}, 0.0f);
+    DrawRectangle((int)(cx - 280.0f * s), (int)(gUiY + 326.0f * s), (int)(560.0f * s), (int)(4.0f * s), Col(196, 162, 120, 255));
+    DrawRectangle((int)(cx - 280.0f * s), (int)(gUiY + 326.0f * s), (int)(90.0f * s), (int)(4.0f * s), Col(146, 58, 42, 255));
+    char line1[96], line2[96], forLine[128];
+    snprintf(line1, sizeof(line1), "FRIENDS AVENGED: %d / 8", 8 - FriendsAliveCount());
+    snprintf(line2, sizeof(line2), "FRIENDSHIP BOND: %d", gBond);
+    snprintf(forLine, sizeof(forLine), "FOR %s. SONOMA COUNTY IS QUIET AGAIN.", UpperStr(gProfile.friendName).c_str());
+    centered(line1, 350.0f, 2.9f * s, Col(58, 36, 26, 255), Color{0, 0, 0, 0}, 0.0f);
+    centered(line2, 386.0f, 2.9f * s, Col(58, 36, 26, 255), Color{0, 0, 0, 0}, 0.0f);
+    centered(forLine, 422.0f, 2.05f * s, Col(106, 74, 52, 255), Color{0, 0, 0, 0}, 0.0f);
+    centered("MR. BARNABY IS STILL MISSING.", 452.0f, 2.15f * s, Col(150, 52, 38, 255), Color{0, 0, 0, 0}, 0.0f);
     if (t > 0.9f)
     {
         DrawPlankButton(WinBtnAgain(), "FIGHT AGAIN", 921u, true, 1.02f);
         DrawPlankButton(WinBtnQuit(), "QUIT TO TITLE", 922u, true, 0.84f);
-        DrawBlockRaw("[R] FIGHT AGAIN  /  [ESC] TITLE", gUiX + gW * 0.5f - BlockWidth("[R] FIGHT AGAIN  /  [ESC] TITLE", 1.95f * s) * 0.5f, gUiY + 654.0f * s, 1.95f * s, Col(214, 196, 168, 210), Color{0, 0, 0, 235}, 2.0f * s);
+        float hx = cx - BlockWidth("[R] FIGHT AGAIN  /  [ESC] TITLE", 1.95f * s) * 0.5f;
+        DrawBlockRaw("[R] FIGHT AGAIN  /  [ESC] TITLE", hx, gUiY + 654.0f * s, 1.95f * s, Col(92, 68, 50, 235), Color{250, 247, 240, 255}, 0.0f);
     }
 }
 
@@ -6270,6 +6717,9 @@ static void RenderUI()
             break;
         case ST_DEATH:
             DrawDeathScreen();
+            break;
+        case ST_ESCAPE:
+            DrawEscapeOverlay();
             break;
         case ST_WIN:
             DrawWinScreen();
@@ -6367,13 +6817,14 @@ int main()
             case ST_TOUR: UpdateTour(dt); break;
             case ST_ARENA: UpdateArena(dt); break;
             case ST_DEATH: UpdateDeathScreen(dt); break;
+            case ST_ESCAPE: UpdateEscape(dt); break;
             case ST_WIN: UpdateWinScreen(dt); break;
             default: break;
         }
 
         // story clock
         if (gState == ST_TITLE || gState == ST_SETUP) gClockMinutes = 9.0f * 60.0f + 15.0f;
-        else if (gState == ST_LOCKDOWN || gState == ST_ARENA || gState == ST_DEATH || gState == ST_WIN)
+        else if (gState == ST_LOCKDOWN || gState == ST_ARENA || gState == ST_DEATH || gState == ST_ESCAPE || gState == ST_WIN)
         {
             if (gClockMinutes < 23.0f * 60.0f + 59.0f) gClockMinutes = 23.0f * 60.0f + 59.0f;
         }
