@@ -1,7 +1,20 @@
-Optional character sprites for ADDIE'S SLAUGHTERHOUSE.
+ADDIE'S SLAUGHTERHOUSE - SPRITE FOLDER
+======================================
 
-Add real PNG files with these exact names to replace the runtime fallback badges:
-addie.png, teacher.png, classmate1.png ... classmate8.png
+Put these PNG files in this folder (next to this README), then rebuild with
+`--preload-file assets`:
 
-No sprite files are bundled. When a file is absent, the game generates a
-sharp built-in [MISSING: assets/...png] badge at runtime.
+  addie.png
+  teacher.png
+  phone_kid.png
+  classmate1.png
+  classmate2.png
+  classmate3.png
+  classmate4.png
+  classmate5.png
+  classmate6.png
+  classmate7.png
+
+They are loaded from assets/ at startup. If a PNG is missing, the game draws
+only a plain white-bordered transparent frame with the white text
+"MISSING: assets/<filename>.png" - no placeholder character art.
