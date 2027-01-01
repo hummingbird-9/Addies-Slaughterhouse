@@ -537,176 +537,81 @@ static void DrawNail(Vector2 p, float s, Color rust = COL_RUST)
     DrawRectangle((int)(p.x - 0.8f * s), (int)(p.y), (int)(1.6f * s) + 1, (int)(3.0f * s), Color{42, 26, 20, 255});
 }
 
-// Weathered plank with layered grain, knots, jagged splintered edges, 4 nail heads.
+// Plain wooden board: a soft brown slab with low-contrast horizontal grain lines.
+// No outlines, no nails, no drop shadow.
 static void DrawWoodPlank(Rectangle r, unsigned seed, float s, bool hover, bool pressed, float tint = 1.0f)
 {
-    float dx = pressed ? 2.0f * s : 0.0f;
-    float dy = pressed ? 3.0f * s : 0.0f;
+    float dx = pressed ? 1.5f * s : 0.0f;
+    float dy = pressed ? 2.0f * s : 0.0f;
     Rectangle b = Rectangle{r.x + dx, r.y + dy, r.width, r.height};
-    float hoverMul = hover ? 1.24f : 1.0f;
-    Color dark = ColScale(COL_WOOD_DARK, tint * hoverMul);
-    Color mid = ColScale(COL_WOOD_MID, tint * hoverMul);
-    Color light = ColScale(COL_WOOD_LIGHT, tint * hoverMul);
+    float hoverMul = hover ? 1.10f : 1.0f;
+    Color base = ColScale(Color{84, 57, 37, 255}, tint * hoverMul);
+    Color darkLine = ColScale(base, 0.70f);
+    Color lightLine = ColScale(base, 1.16f);
     uint32_t st = seed * 7919u + 17u;
     auto rr = [&]() -> float { st ^= st << 13; st ^= st >> 17; st ^= st << 5; return (float)(st & 0xFFFF) / 65535.0f; };
 
-    // hard drop shadow
-    DrawRectangleRec(Rectangle{b.x + 6.0f * s, b.y + 7.0f * s, b.width, b.height}, Color{0, 0, 0, 150});
+    DrawRectangleRec(b, base);
+    // soft top and bottom edge grain, same family as the board
+    DrawRectangleRec(Rectangle{b.x, b.y, b.width, 2.0f * s}, ColMix(base, lightLine, 0.35f));
+    DrawRectangleRec(Rectangle{b.x, b.y + b.height - 2.0f * s, b.width, 2.0f * s}, ColMix(base, darkLine, 0.32f));
 
-    // outer rough timber body + layered jagged edge slivers (hard rectangles)
-    DrawRectangleRec(b, dark);
-    DrawRectangleRec(Rectangle{b.x + 3.0f * s, b.y + 3.0f * s, b.width - 6.0f * s, b.height - 6.0f * s}, mid);
-    int slivers = 5;
-    for (int i = 0; i < slivers; i++)
+    // horizontal grain lines across the whole board
+    int lines = 5 + (int)(b.height / (24.0f * s));
+    if (lines < 5) lines = 5;
+    if (lines > 11) lines = 11;
+    for (int i = 0; i < lines; i++)
     {
-        float sx = b.x + rr() * (b.width - 36.0f * s);
-        float sw = 18.0f * s + rr() * 34.0f * s;
-        float sh = 3.0f * s + rr() * 5.0f * s;
-        if (rr() < 0.5f) DrawRectangleRec(Rectangle{sx, b.y - sh + 2.0f * s, sw, sh}, dark);
-        else DrawRectangleRec(Rectangle{sx, b.y + b.height - 2.0f * s, sw, sh}, dark);
-    }
-    for (int i = 0; i < 4; i++)
-    {
-        float sy = b.y + 4.0f * s + rr() * (b.height - 20.0f * s);
-        float sh = 10.0f * s + rr() * 18.0f * s;
-        float sw = 3.0f * s + rr() * 5.0f * s;
-        if (rr() < 0.5f) DrawRectangleRec(Rectangle{b.x - sw + 2.0f * s, sy, sw, sh}, dark);
-        else DrawRectangleRec(Rectangle{b.x + b.width - 2.0f * s, sy, sw, sh}, dark);
-    }
-
-    // layered horizontal wood grain planks
-    int planks = 5;
-    float ph = (b.height - 12.0f * s) / (float)planks;
-    for (int p = 0; p < planks; p++)
-    {
-        float py = b.y + 6.0f * s + p * ph;
-        Color pc = (p % 2 == 0) ? ColMix(mid, light, 0.18f) : ColMix(mid, dark, 0.18f);
-        DrawRectangleRec(Rectangle{b.x + 5.0f * s, py, b.width - 10.0f * s, ph - 1.5f * s}, pc);
-        DrawRectangleRec(Rectangle{b.x + 5.0f * s, py + ph - 2.2f * s, b.width - 10.0f * s, 1.8f * s}, Col(dark.r / 2, dark.g / 2, dark.b / 2, 255));
-        // long grain streaks
-        int streaks = 4;
-        for (int k = 0; k < streaks; k++)
+        float ly = b.y + (float)(i + 1) * b.height / (float)(lines + 1) + (rr() - 0.5f) * 2.2f * s;
+        float lx = b.x + 5.0f * s + rr() * fmaxf(1.0f, b.width - 12.0f * s) * 0.18f;
+        float lw = fminf(b.width - (lx - b.x) - 5.0f * s, b.width * (0.35f + rr() * 0.52f));
+        if (lw < 8.0f * s) lw = fmaxf(4.0f * s, b.width - 10.0f * s);
+        bool dark = rr() < 0.58f;
+        Color gc = dark ? Color{darkLine.r, darkLine.g, darkLine.b, 105} : Color{lightLine.r, lightLine.g, lightLine.b, 58};
+        DrawRectangleRec(Rectangle{lx, ly, lw, (1.0f + rr() * 1.1f) * s}, gc);
+        if (rr() < 0.55f)
         {
-            float gx = b.x + 10.0f * s + rr() * (b.width - 80.0f * s);
-            float gw = 20.0f * s + rr() * (b.width * 0.38f);
-            if (gx + gw > b.x + b.width - 6.0f * s) gw = b.x + b.width - 6.0f * s - gx;
-            Color gc = (rr() < 0.5f) ? Col(dark.r, dark.g, dark.b, 130) : Col(light.r + 18, light.g + 14, light.b + 8, 95);
-            DrawRectangleRec(Rectangle{gx, py + 2.0f * s + rr() * (ph - 8.0f * s), gw, (1.0f + rr() * 1.6f) * s}, gc);
+            float sx = b.x + 6.0f * s + rr() * fmaxf(1.0f, b.width - 14.0f * s) * 0.5f;
+            float sw = b.width * (0.12f + rr() * 0.22f);
+            if (sx + sw > b.x + b.width - 5.0f * s) sw = b.x + b.width - 5.0f * s - sx;
+            Color sc = dark ? Color{lightLine.r, lightLine.g, lightLine.b, 44} : Color{darkLine.r, darkLine.g, darkLine.b, 66};
+            DrawRectangleRec(Rectangle{sx, ly + 2.0f * s, sw, 1.0f * s}, sc);
         }
     }
-    // knots
-    int knots = 1 + (int)(rr() * 2.4f);
-    for (int k = 0; k < knots; k++)
+    // one or two low-contrast board seams
+    int seams = b.width > 520.0f * s ? 2 : 1;
+    for (int i = 1; i <= seams; i++)
     {
-        float kx = b.x + 24.0f * s + rr() * (b.width - 80.0f * s);
-        float ky = b.y + 12.0f * s + rr() * (b.height - 30.0f * s);
-        DrawRectangleRec(Rectangle{kx, ky, 15.0f * s, 8.0f * s}, Col(dark.r / 2, dark.g / 2, dark.b / 2, 235));
-        DrawRectangleRec(Rectangle{kx + 3.0f * s, ky + 2.0f * s, 9.0f * s, 4.0f * s}, Col(mid.r / 2, mid.g / 2, mid.b / 2, 255));
-        DrawRectangleRec(Rectangle{kx + 14.0f * s, ky - 2.0f * s, 10.0f * s, 1.5f * s}, Col(dark.r, dark.g, dark.b, 200));
+        float sx = b.x + b.width * (float)i / (float)(seams + 1) + (rr() - 0.5f) * 18.0f * s;
+        DrawRectangleRec(Rectangle{sx, b.y + 3.0f * s, 1.2f * s, b.height - 6.0f * s}, Color{darkLine.r, darkLine.g, darkLine.b, 46});
     }
-    // end grain cuts
-    DrawRectangleRec(Rectangle{b.x + 2.0f * s, b.y + 4.0f * s, 4.0f * s, b.height - 8.0f * s}, Col(dark.r / 2, dark.g / 2, dark.b / 2, 255));
-    DrawRectangleRec(Rectangle{b.x + b.width - 6.0f * s, b.y + 4.0f * s, 4.0f * s, b.height - 8.0f * s}, Col(dark.r / 2, dark.g / 2, dark.b / 2, 255));
-
-    // top highlight strip if hovered
-    if (hover)
-    {
-        DrawRectangleRec(Rectangle{b.x + 4.0f * s, b.y + 4.0f * s, b.width - 8.0f * s, 2.0f * s}, Color{225, 176, 102, 175});
-        DrawRectangleLinesEx(b, 2.0f * s, Color{205, 160, 95, 190});
-    }
-    else
-    {
-        DrawRectangleRec(Rectangle{b.x + 4.0f * s, b.y + 4.0f * s, b.width - 8.0f * s, 1.5f * s}, Color{170, 125, 78, 95});
-    }
-
-    // four rusty iron nail heads
-    DrawNail(Vector2{b.x + 13.0f * s, b.y + 13.0f * s}, s);
-    DrawNail(Vector2{b.x + b.width - 13.0f * s, b.y + 13.0f * s}, s);
-    DrawNail(Vector2{b.x + 13.0f * s, b.y + b.height - 13.0f * s}, s);
-    DrawNail(Vector2{b.x + b.width - 13.0f * s, b.y + b.height - 13.0f * s}, s);
 }
 
-// Rusted sheet-metal sign, hard corners, rivets at 4 corners and patched rust.
+// Plain wooden sign/panel. Kept as a separate helper so the UI uses one wood look.
 static void DrawMetalSign(Rectangle r, unsigned seed, float s, float tint = 1.0f)
 {
-    uint32_t st = seed * 2654435761u + 7u;
-    auto rr = [&]() -> float { st ^= st << 13; st ^= st >> 17; st ^= st << 5; return (float)(st & 0xFFFF) / 65535.0f; };
-    Color base = ColScale(Color{84, 82, 74, 255}, tint);
-    Color light = ColScale(Color{118, 113, 98, 255}, tint);
-    Color dark = ColScale(Color{44, 44, 42, 255}, tint);
-    DrawRectangleRec(Rectangle{r.x + 5.0f * s, r.y + 6.0f * s, r.width, r.height}, Color{0, 0, 0, 150});
-    DrawRectangleRec(r, dark);
-    DrawRectangleRec(Rectangle{r.x + 2.5f * s, r.y + 2.5f * s, r.width - 5.0f * s, r.height - 5.0f * s}, base);
-    // rolled top/bottom edges
-    DrawRectangleRec(Rectangle{r.x + 3.0f * s, r.y + 3.0f * s, r.width - 6.0f * s, 3.0f * s}, light);
-    DrawRectangleRec(Rectangle{r.x + 3.0f * s, r.y + r.height - 7.0f * s, r.width - 6.0f * s, 4.0f * s}, ColScale(base, 0.62f));
-    // vertical sheet seams
-    int seams = 2 + (int)(r.width / (170.0f * s));
-    for (int i = 1; i < seams; i++)
-    {
-        float sx = r.x + (float)i * r.width / (float)seams + (rr() - 0.5f) * 8.0f * s;
-        DrawRectangleRec(Rectangle{sx, r.y + 4.0f * s, 1.6f * s, r.height - 8.0f * s}, ColScale(dark, 0.9f));
-        DrawRectangleRec(Rectangle{sx + 1.6f * s, r.y + 4.0f * s, 1.2f * s, r.height - 8.0f * s}, Color{150, 144, 124, 80});
-    }
-    // rust blooms (rectangular patches + drips, no rounded shapes)
-    int patches = 4 + (int)(r.width / (150.0f * s));
-    for (int i = 0; i < patches; i++)
-    {
-        float pw = (18.0f + rr() * 70.0f) * s;
-        float ph = (8.0f + rr() * 26.0f) * s;
-        float px = r.x + 8.0f * s + rr() * fmaxf(1.0f, r.width - pw - 16.0f * s);
-        float py = r.y + 6.0f * s + rr() * fmaxf(1.0f, r.height - ph - 12.0f * s);
-        Color rc = (rr() < 0.5f) ? Color{139, 73, 33, 155} : Color{92, 48, 28, 165};
-        DrawRectangleRec(Rectangle{px, py, pw, ph}, rc);
-        DrawRectangleRec(Rectangle{px + pw * 0.2f, py + ph, pw * 0.24f, (6.0f + rr() * 18.0f) * s}, Color{100, 52, 28, 120});
-        DrawRectangleRec(Rectangle{px + pw * 0.55f, py - 2.0f * s, pw * 0.25f, ph * 0.55f}, Color{168, 92, 42, 95});
-    }
-    // scratches
-    for (int i = 0; i < 5; i++)
-    {
-        float lx = r.x + 10.0f * s + rr() * fmaxf(1.0f, r.width - 80.0f * s);
-        float ly = r.y + 8.0f * s + rr() * fmaxf(1.0f, r.height - 16.0f * s);
-        DrawRectangleRec(Rectangle{lx, ly, (26.0f + rr() * 70.0f) * s, 1.3f * s}, Color{176, 168, 144, 95});
-    }
-    // jagged dented border shadow
-    DrawRectangleRec(Rectangle{r.x + 2.0f * s, r.y + r.height * 0.42f, 3.0f * s, r.height * 0.34f}, Color{22, 22, 22, 140});
-    DrawRectangleLinesEx(r, 2.0f * s, Color{20, 19, 18, 255});
-    // rivets / bolts
-    DrawNail(Vector2{r.x + 15.0f * s, r.y + 15.0f * s}, s, Color{122, 102, 84, 255});
-    DrawNail(Vector2{r.x + r.width - 15.0f * s, r.y + 15.0f * s}, s, Color{122, 102, 84, 255});
-    DrawNail(Vector2{r.x + 15.0f * s, r.y + r.height - 15.0f * s}, s, Color{122, 102, 84, 255});
-    DrawNail(Vector2{r.x + r.width - 15.0f * s, r.y + r.height - 15.0f * s}, s, Color{122, 102, 84, 255});
+    DrawWoodPlank(r, seed, s, false, false, tint);
 }
 
-// Nailed wooden plank button with distressed stencil label. Returns true when clicked.
+// Plain wooden plank button with soft low-contrast lettering. Returns true when clicked.
 static bool DrawPlankButton(Rectangle r, const std::string &label, unsigned seed, bool enabled = true, float tint = 1.0f, bool metal = false)
 {
     Vector2 m = GetMousePosition();
     bool hover = enabled && InRect(r, m);
     bool held = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-    float wob = hover ? sinf((float)GetTime() * 52.0f + (float)seed) * 2.2f * gUiS : 0.0f;
-    Rectangle rr = Rectangle{r.x + wob, r.y, r.width, r.height};
-    if (metal) DrawMetalSign(rr, seed, gUiS, enabled ? tint : 0.55f);
-    else DrawWoodPlank(rr, seed, gUiS, hover, held, enabled ? tint : 0.55f);
-    Color fill = !enabled ? Col(138, 128, 112, 255) : (hover ? Col(255, 214, 128, 255) : ColBone);
-    Color outline = Color{18, 11, 8, 255};
-    float outPx = 2.6f * gUiS;
-    float pad = 26.0f * gUiS;
-    // mark hovered choice with a hard triangular caret
-    if (hover)
-    {
-        float cy = rr.y + rr.height * 0.5f;
-        float tx = rr.x + 10.0f * gUiS;
-        DrawTriangle(Vector2{tx, cy - 8.0f * gUiS}, Vector2{tx, cy + 8.0f * gUiS}, Vector2{tx + 10.0f * gUiS, cy}, Col(255, 208, 112, 255));
-    }
-    DrawBlockFit(UpperStr(label), Rectangle{rr.x + (hover ? 12.0f * gUiS : 0.0f), rr.y, rr.width, rr.height}, 4.1f * gUiS, fill, outline, outPx, pad + (hover ? 12.0f * gUiS : 0.0f), Color{24, 12, 8, 190}, 2.0f * gUiS, 0.92f);
+    if (metal) DrawMetalSign(r, seed, gUiS, enabled ? tint : 0.62f);
+    else DrawWoodPlank(r, seed, gUiS, hover, held, enabled ? tint : 0.62f);
+    Color fill = !enabled ? Col(166, 150, 128, 235) : (hover ? Col(248, 232, 206, 255) : Col(226, 208, 180, 255));
+    DrawBlockFit(UpperStr(label), r, 4.1f * gUiS, fill, Color{0, 0, 0, 0}, 0.0f, 26.0f * gUiS, Color{0, 0, 0, 0}, 0.0f, 0.92f);
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
 static void DrawSignHeader(Rectangle r, const std::string &text, unsigned seed, float px, Color textCol = COL_BONE)
 {
-    DrawMetalSign(r, seed, gUiS);
-    DrawBlockFit(UpperStr(text), r, px, textCol, Color{16, 13, 11, 255}, 2.3f * gUiS, 28.0f * gUiS, Color{8, 6, 5, 200}, 2.0f * gUiS, 0.95f);
+    DrawMetalSign(r, seed, gUiS, 0.86f);
+    Color fill = Col(234, 218, 190, 255);
+    (void)textCol;
+    DrawBlockFit(UpperStr(text), r, px, fill, Color{0, 0, 0, 0}, 0.0f, 28.0f * gUiS, Color{0, 0, 0, 0}, 0.0f, 0.95f);
 }
 
 // ============================================================================
@@ -2767,66 +2672,66 @@ static int FriendsAliveCount()
     return n;
 }
 
-static const char *TALK_CHOICES[3] = {"JOKE AROUND", "SAY SOMETHING CREEPY", "ACT HYPED"};
+static const char *TALK_CHOICES[3] = {"DROP A DAD JOKE", "WHISPER CURSED LORE", "SCREAM LET'S GO!!!"};
 
 static const char *OPEN_ADDIE[3] = {
-    "...Hey. You're {name}, right? Don't sit too close to the windows.",
-    "If Mr. Barnaby asks, I wasn't talking to you. ...He's weird today.",
-    "You hear that? No? Keep listening when we get inside.",
+    "...Hey {name}. I can smell your fear. It smells like fruit snacks. Don't sit near the windows. The glass is... hungry.",
+    "If Mr. Barnaby asks, we never spoke. Also, your shoelaces are untied. That's not a threat. ...Yet.",
+    "You hear that? The bus engine is whispering my name. It's saying 'skibidi.' Keep listening when we get inside.",
 };
 static const char *OPEN_GENERIC[4][2] = {
-    {"Okay, real question: why is a field trip to a slaughterhouse allowed? I looked it up. It's not.", "You see that fence? Count the red spots. I've got forty-one."},
-    {"Dude, I don't like how quiet it is. Why is nobody else freaking out?", "Something just moved by the silo. I'm not joking, {name}."},
-    {"If Mr. Barnaby starts a tour, I'm asking where the gift shop is.", "Bro, I think Addie's staring at us. Not in a friendly way."},
-    {"Do you think they have Wi-Fi out here? I need to post about this dirt.", "Wait, are we allowed to touch the cows? Where are the cows?"},
+    {"Okay, real question: why is a field trip to a slaughterhouse allowed? I asked the school board and they sent me a coupon for beef jerky.", "You see that fence? I counted forty-one red spots and one ghost. The ghost gave me a thumbs up."},
+    {"Dude, I don't like how quiet it is. My fight-or-flight response chose 'lie down and cry.'", "Something just moved by the silo. It waved at me. {name}, why did it know my name?!"},
+    {"If Mr. Barnaby starts a tour, I'm asking where the gift shop is. I want a keychain of his mustache.", "Bro, I think Addie's staring at us. She's doing that thing where she doesn't blink. Like a snake. Or a teacher."},
+    {"Do you think they have Wi-Fi out here? I need to post about this dirt. This dirt is SO postable.", "Wait, are we allowed to touch the cows? Where are the cows? Is this a farm or a really big shed?"},
 };
 static const char *OPEN_BEST[3] = {
-    "Bro, if this field trip takes more than an hour, I'm calling your mom to pick us up.",
-    "You good? You keep looking at the back of the bus.",
-    "Lowkey, this farm is giving me bad vibes. Don't leave me with the weird kids.",
+    "Bro, if this field trip takes more than an hour, I'm calling your mom, your dad, your goldfish, and a priest.",
+    "You good? You keep looking at the back of the bus. Is there a spider? If there's a spider, I'm gonna hold your hand, bro. No homo. Wait.",
+    "Lowkey, this farm gives me villain-origin-story vibes. Don't leave me with the weird kids. Or the normal kids. Or the cows.",
 };
 static const char *OPEN_TEACHER[2] = {
-    "Yes, {name}? Make it quick, we're behind schedule.",
-    "{name}, I hope this is about Sonoma history and not a bathroom question.",
+    "Yes, {name}? Make it quick, we're behind schedule. And no, I will not do a Fortnite dance.",
+    "{name}, I hope this is about Sonoma history and not another question about 'the lore' of the bus driver.",
 };
 
 static const char *REPLY_ADDIE[3][2] = {
-    {"Ha. ...That's the first real laugh I've had all year.", "Funny. Addie likes funny. Just don't make jokes when the red lights come on."},
-    {"You noticed. Good. When the saws start, stay behind the yellow line.", "Keep your voice down. He hears everything on this bus."},
-    {"Enjoy the tour. It's the last one.", "Sure. Hyped. Just don't walk through the door first."},
+    {"Ha. ...That was so bad I almost forgot to lock the doors. Almost.", "Funny. Addie likes funny. Laugh again and I'll add you to the special guest list."},
+    {"You noticed. Good. When the saws start, stand behind the yellow line. For legal reasons. It's a joke. ...It's not a joke.", "Keep your voice down. The bus hears everything. The bus and I are tight."},
+    {"Enjoy the tour. It's the last one. ...I mean the last one today! Ha ha. School!", "Sure. Hyped. Just don't walk through the door first. Or do. I'm not your guidance counselor."},
 };
 // [personality][choice][variant]: curious, scared, class-clown, oblivious
 static const char *REPLY_GENERIC[4][3][2] = {
     {
-        {"Okay, that was actually funny. I'm stealing it.", "Ha. You're lucky I'm bored enough to laugh."},
-        {"Oh good, you see it too. I thought I was losing it.", "There's a difference between a fixer-upper and a place with fresh chains. That's all I'm saying."},
-        {"Alright, I'm kinda excited now. History plus tetanus.", "If there's a quiz, I'm getting extra credit."},
+        {"Okay, that was terrible. I'm writing it in my notes. 'Best evidence for human extinction.'", "That was the worst joke I've ever heard. Do it again. I'm doing a study."},
+        {"Fascinating. My hypothesis was 'normal trip', but your vibe suggests 'cursed field trip.' New hypothesis: run.", "You see it too? I thought I was losing it. Wait, I AM losing it. Cool, cool, cool."},
+        {"Alright, I'm kinda excited now. History, tetanus, AND a questionable amount of energy!", "Your enthusiasm is statistically alarming. I'm in. For science."},
     },
     {
-        {"Not funny. Okay, a little funny. Don't leave me.", "I'm laughing so I don't cry. That's normal, right?"},
-        {"Why would you say that? Now I have to look. I don't want to look.", "If I hear a chainsaw, I'm calling my mom."},
-        {"Hyped? I feel like I'm gonna throw up. But okay.", "I'll act brave. Stay where I can see you."},
+        {"Not funny. Okay, a little funny. Don't leave me. I'll cry and it'll be loud.", "I'm laughing so I don't cry. That's normal, right? Why is the bus cold?"},
+        {"WHY WOULD YOU SAY THAT? Now I have to look. I don't want to look. I'm looking. AAAAAA.", "If I hear ONE chainsaw, I'm calling my mom. She's a lawyer. And a hugger."},
+        {"Hyped? I feel like I'm gonna throw up. But with confidence! Okay. Stay where I can see you.", "I'll act brave! I've seen a movie about this. Don't go in the barn. We're going in the barn, aren't we?"},
     },
     {
-        {"Ayy, that was mid. Okay, it was kinda funny.", "Bro, you're gonna make me laugh during the moment of silence."},
-        {"Nope. If a hook grabs me, I'm haunting you first.", "Grape juice, bro. Obviously. ...Why is it still wet?"},
-        {"LET'S GO. If a ghost shows up, I'm asking for a selfie.", "I'm so hyped I might actually pay attention."},
+        {"Ayy, that was mid. Okay, it was kinda funny. I'm stealing it and telling everyone it was mine.", "Bro, that joke just killed me. I'm a ghost now. I'm haunting this bus. Boo. Skibidi."},
+        {"Nope. If a hook grabs me, I'm haunting you first. After I finish my snack.", "Grape juice, bro. Obviously. ...Why is it still warm? And why does it have a heartbeat?"},
+        {"LET'S GOOOO! If a ghost shows up, I'm asking for a selfie and a duet!", "I'm so hyped I might actually pay attention. Nothing can stop us! Except maybe that suspicious door."},
     },
     {
-        {"I don't get it. Wait, was that a joke? I'll laugh later.", "Huh? Oh, you're being funny. Nice one, I guess."},
-        {"Bro, it's a farm. Farms smell weird. You need to relax.", "Oh, those aren't for coats? Why are there so many?"},
-        {"Same! I hope we see a cow. Or a tractor. Or a big rock.", "I love field trips. No math, no rules."},
+        {"I don't get it. Wait, was that a joke? I'll laugh later. I wrote it down in my phone notes. 'Laugh at this.'", "Huh? Oh, you're being funny. Nice one! I guess. Is funny like a feeling? I love feelings."},
+        {"Bro, it's a farm. Farms smell weird. You need to relax and sniff some air. Wait, not that air.", "Oh, those aren't for coats? Why are there so many? Are we doing a play about hooks?"},
+        {"Same! I hope we see a cow. Or a tractor. Or a really big rock with a face!", "I love field trips! No math, no rules, and if I get lost, I'll just ask a cow for directions."},
     },
 };
 static const char *REPLY_BEST[3][2] = {
-    {"Stop, you're gonna get us kicked off the bus.", "That was terrible. I'm screenshotting it in my brain."},
-    {"Dude, why would you point that out? Now I'm gonna see it all day.", "You're not funny when you're right."},
-    {"Okay, I'm in. But if this turns into a horror movie, I'm the one who trips.", "You always get like this before a field trip. It's cute. Weird, but cute."},
+    {"That joke was so bad I felt my brain leave my body. Respect, bro.", "I'm screenshotting that to my therapist's group chat. We meet on Thursdays."},
+    {"Dude, why would you say that out loud on a cursed bus? Now my soul is itchy.", "You're not funny when you're right, and you're being SO right right now."},
+    {"LET'S GOOOO! If this turns into a horror movie, I call being the one who trips on nothing!", "You're doing the happy clap again. I love it. We're all gonna die of embarrassment."},
 };
 static const char *REPLY_TEACHER[3][2] = {
-    {"Save the comedy for the yearbook, {name}.", "Very funny. Now let's focus on Sonoma's agricultural history."},
-    {"Those are agricultural stains, {name}. Focus on the tour.", "It's grape juice. Do not repeat that to the other students."},
-    {"Excellent attitude. Extra credit for enthusiasm.", "That's the spirit. Stay close to the group."},
+    {"Save the comedy for the yearbook, {name}. I am legally required to laugh. Ha. Ha. Ha.", "Very funny. Now let us focus on Sonoma's agricultural history and my retirement countdown."},
+    {"That is not in the curriculum. Please stop using my full name as a spell.", "It's grape juice. Do not repeat that to the other students. Or the grapes."},
+    {"I admire the spirit, {name}. Channel it into a worksheet. I have forty-two copies.", "That's the spirit! Stay close to the group. Closer. Like a baby duck. A loud baby duck."},
 };
 
 static std::string OpeningLine(int npc, int variant)
@@ -3159,7 +3064,7 @@ static const float EYE_HEIGHT = 1.68f;
 
 static void ResetArena(bool fromStory);
 static void GoTitle();
-static void InitTour();
+static void InitTour(bool dragged = false);
 static void StartLockdown();
 
 static inline Vector3 PlayerForwardXZ(float yaw) { return V3(sinf(yaw), 0.0f, -cosf(yaw)); }
@@ -3253,6 +3158,16 @@ static bool gBusHornPlayed = false;
 static float gBusYaw = PI_F * 0.5f;
 static Vector3 gBusLocalPlayer = {-1.10f, 1.04f, 0.0f};
 
+// Bus unloading: classmates walk down the aisle and out the door. If the player
+// stays on the bus, Mr. Barnaby marches back and drags them out.
+static bool gBusExiting = false;
+static int gBusExitStage = 0; // 0 riding, 1 walk off with everyone, 2 Barnaby drag, 3 done
+static float gBusExitT = 0.0f;
+static float gBusDragT = 0.0f;
+static Vector3 gBusDragPlayerStart = {-1.10f, 1.04f, 0.0f};
+static Vector3 gBusNpcLocal[10];
+static bool gBusNpcOff[10];
+
 // Live bus-window incident state (teacher walks down the aisle to the phone kid).
 static int gBusIncStage = 0; // 0 idle, 1 walking, 2 yelling, 3 returning, 4 done
 static float gBusIncTimer = 0.0f;
@@ -3264,6 +3179,12 @@ static Vector3 gPhoneFlyVel = {0.0f, 0.0f, 0.0f};
 static Vector3 gPhoneRestPos = {0.0f, 0.0f, 0.0f};
 static float gPhoneFlyRot = 0.0f;
 static int gPhoneBounces = 0;
+
+static Vector3 BusSeatLocal(int idx)
+{
+    int row = BUS_CHAR_ROW[idx], side = BUS_CHAR_SIDE[idx];
+    return V3(BUS_ROWS[row] - 0.02f, 1.92f, (float)side * 0.78f);
+}
 
 static void ResetBusIncident()
 {
@@ -3277,15 +3198,20 @@ static void ResetBusIncident()
     gPhoneRestPos = V3(0.0f, 0.0f, 0.0f);
     gPhoneFlyRot = 0.0f;
     gPhoneBounces = 0;
+    for (int i = 0; i < 10; i++)
+    {
+        gBusNpcLocal[i] = BusSeatLocal(i);
+        gBusNpcOff[i] = false;
+    }
 }
 
 static Vector3 BusCharLocalCenter(int idx, float &outH)
 {
-    int row = BUS_CHAR_ROW[idx], side = BUS_CHAR_SIDE[idx];
     outH = 1.18f;
     if (idx == 1 && gState == ST_BUS && gBusIncStage >= 1 && gBusIncStage <= 3)
         return gBusTeacherLocal;
-    return V3(BUS_ROWS[row] - 0.02f, 1.92f, (float)side * 0.78f);
+    if (gState == ST_BUS) return gBusNpcLocal[idx];
+    return BusSeatLocal(idx);
 }
 
 static Vector3 BusRootPos()
@@ -3314,16 +3240,21 @@ static void InitBusRide()
     gTalk.active = false;
     gFocusField = -1;
     gChars[9].alive = true;
+    gBusExiting = false;
+    gBusExitStage = 0;
+    gBusExitT = 0.0f;
+    gBusDragT = 0.0f;
     ResetBusIncident();
-    EnableCursor();
+    DisableCursor(); // mouse look + WASD from the first bus frame
     ClearSubs();
     gParts.clear();
     gSynth.Kick();
     gSynth.SfxBusHorn();
-    // Start directly on the bus with natural dialogue - no inner monologue.
-    SayNow("{friend}: Yo, {name}. If Mr. Barnaby makes us write an essay about dirt, I'm faking sick.", 3.8f);
-    Say("MR. BARNABY: Fifty miles to Addie's farm, class! Best field trip in Sonoma County!", 3.6f);
-    Say("{n9}: Bro, why is my phone already on one bar? This bus is cursed.", 3.0f);
+    // Start directly on the bus with ridiculous dialogue - no inner monologue.
+    SayNow("{friend}: Yo, {name}. If Mr. Barnaby makes us write an essay about dirt, I'm faking my own kidnapping.", 4.0f);
+    Say("MR. BARNABY: Fifty miles to Addie's farm, class! Best field trip in Sonoma County! The permission slip was NOTARIZED!", 3.8f);
+    Say("{n9}: Bro, why is my phone already on one bar? This bus is giving me Ohio vibes.", 3.2f);
+    Say("ADDIE: ...Don't sit near the window, {name}. The glass is hungry.", 3.2f);
 }
 
 static Vector3 BusSeatWorld(int idx)
@@ -3337,7 +3268,7 @@ static int FindNearestBusNpc()
     int best = -1; float bd = 1.60f;
     for (int i = 0; i <= 9; i++)
     {
-        if (!gChars[i].alive) continue;
+        if (!gChars[i].alive || gBusNpcOff[i]) continue;
         float h = 1.18f;
         Vector3 local = BusCharLocalCenter(i, h);
         float dx = gBusLocalPlayer.x - local.x;
@@ -3396,7 +3327,7 @@ static void UpdateBusIncident(float dt)
             gBusIncTimer = 0.0f;
             gBusTeacherLocal = V3(BUS_ROWS[8], 1.92f, -0.78f);
             gSynth.SfxTalkBlip(1);
-            SayNow("MR. BARNABY: Phone away, {n9}. You're on a school trip, not a group chat.", 2.8f);
+            SayNow("MR. BARNABY: Phone away, {n9}! Whip out that device again and I'll give you a wedgie with my TEACHER OF THE YEAR hands!", 3.4f);
         }
         return;
     }
@@ -3412,8 +3343,8 @@ static void UpdateBusIncident(float dt)
             gBusIncStage = 2;
             gBusIncTimer = 0.0f;
             gSynth.SfxTalkBlip(2);
-            SayNow("MR. BARNABY: I said put it away. Look at me when I'm talking.", 2.5f);
-            Say("{n9}: Bro, it's one text. Chill.", 1.8f);
+            SayNow("MR. BARNABY: I said put it away! Look at me when I'm talking! I mastered the intense stare in 1987!", 3.0f);
+            Say("{n9}: Bro, it's one text. You're acting very unskibidi right now.", 2.2f);
         }
         else
         {
@@ -3443,7 +3374,7 @@ static void UpdateBusIncident(float dt)
             gSynth.SfxGlassCrash();
             gCamShake = fmaxf(gCamShake, 0.65f);
             gScreenFlash = 0.25f;
-            SayNow("MR. BARNABY: PAY ATTENTION!", 2.2f);
+            SayNow("MR. BARNABY: NO PHONES! NO RIZZ! NO FUTURE!", 2.4f);
         }
         return;
     }
@@ -3457,14 +3388,86 @@ static void UpdateBusIncident(float dt)
         {
             gBusTeacherLocal = target;
             gBusIncStage = 4;
-            SayNow("{friend}: He just threw {n9} out the window. For real.", 2.8f);
-            Say("MR. BARNABY: Eyes front, class. We're almost at the farm.", 2.4f);
+            SayNow("{friend}: HE JUST THREW {n9} OUT THE WINDOW! For real! That was NOT in the permission slip!", 3.2f);
+            Say("MR. BARNABY: Eyes front, class! Fresh air builds character! We're almost at the farm!", 2.8f);
         }
         else
         {
             gBusTeacherLocal.x += dx / d * step;
             gBusTeacherLocal.z += dz / d * step;
         }
+    }
+}
+
+static Vector3 BusExitPath(int idx, float lt, float &outTotal)
+{
+    Vector3 seat = BusSeatLocal(idx);
+    Vector3 aisle = V3(seat.x, 1.92f, 0.0f);
+    const float t1 = 0.45f;
+    float d2 = fabsf(3.28f - seat.x);
+    float t2 = fmaxf(0.45f, d2 / 3.3f);
+    const float t3 = 0.5f;
+    Vector3 door = V3(3.84f, 1.92f, 0.72f);
+    outTotal = t1 + t2 + t3;
+    if (lt <= 0.0f) return seat;
+    if (lt < t1) return VLerp(seat, aisle, SmoothStep(0.0f, t1, lt));
+    if (lt < t1 + t2) return V3(LerpF(seat.x, 3.28f, SmoothStep(0.0f, t2, lt - t1)), 1.92f, 0.0f);
+    if (lt < outTotal) return VLerp(V3(3.28f, 1.92f, 0.0f), door, SmoothStep(0.0f, t3, lt - t1 - t2));
+    return door;
+}
+
+static void UpdateBusExit(float dt)
+{
+    if (!gBusExiting) return;
+    if (gBusExitStage == 2)
+    {
+        gBusDragT += dt;
+        gBusYaw = LerpF(gBusYaw, PI_F * 0.5f, fminf(1.0f, dt * 4.5f));
+        if (gBusDragT < 0.85f)
+        {
+            float k = SmoothStep(0.0f, 0.85f, gBusDragT);
+            Vector3 from = V3(3.28f, 1.92f, 0.10f);
+            Vector3 grab = V3(gBusLocalPlayer.x + 0.36f, 1.92f, gBusLocalPlayer.z + 0.16f);
+            gBusNpcLocal[1] = VLerp(from, grab, k);
+            gBusNpcLocal[1].y = 1.92f;
+        }
+        else
+        {
+            float k = SmoothStep(0.85f, 2.35f, gBusDragT);
+            Vector3 startP = gBusDragPlayerStart;
+            Vector3 endP = V3(3.38f, 1.04f, 0.42f);
+            gBusLocalPlayer = VLerp(startP, endP, k);
+            gBusLocalPlayer.y = 1.04f;
+            gBusNpcLocal[1] = V3(gBusLocalPlayer.x + 0.50f, 1.92f, gBusLocalPlayer.z + 0.18f);
+            if (gBusDragT >= 2.35f)
+            {
+                gBusExitStage = 3;
+                InitTour(true);
+            }
+        }
+        return;
+    }
+    if (gBusExitStage != 1) return;
+    gBusExitT += dt;
+    static const int order[10] = {2, 3, 4, 5, 6, 7, 8, 0, 1, 9};
+    for (int rank = 0; rank < 10; rank++)
+    {
+        int idx = order[rank];
+        if (idx == 9 || !gChars[idx].alive) { gBusNpcOff[idx] = true; continue; }
+        float delay = 0.9f + (float)rank * 0.36f;
+        float total = 0.0f;
+        gBusNpcLocal[idx] = BusExitPath(idx, gBusExitT - delay, total);
+        gBusNpcOff[idx] = (gBusExitT - delay) >= total;
+    }
+    if (gBusExitT >= 7.0f && gBusExitStage == 1)
+    {
+        gBusExitStage = 2;
+        gBusDragT = 0.0f;
+        gBusDragPlayerStart = gBusLocalPlayer;
+        gBusNpcOff[1] = false;
+        gBusNpcLocal[1] = V3(3.28f, 1.92f, 0.10f);
+        gSynth.SfxTalkBlip(2);
+        SayNow("MR. BARNABY: {name}! I did NOT get my teaching license out of a cereal box! GET OFF THIS BUS!", 3.2f);
     }
 }
 
@@ -3478,10 +3481,13 @@ static void UpdateBus(float dt)
         {
             gBusX = BUS_PARKED.x;
             gBusArrived = true;
+            gBusExiting = true;
+            gBusExitStage = 1;
+            gBusExitT = 0.0f;
             if (!gBusHornPlayed) { gBusHornPlayed = true; gSynth.SfxBusHorn(); }
-            SayNow("MR. BARNABY: We're here! Single file, stay with your buddy!", 3.2f);
-            Say("{friend}: Nobody's gonna talk about {n9}? Okay. Cool. Normal trip.", 3.4f);
-            Say("MR. BARNABY: Buses unload in an orderly fashion. Move.", 2.8f);
+            SayNow("MR. BARNABY: We're here! Single file! Buddy system! No pushing, no biting, and NO FORTNITE DANCES!", 3.8f);
+            Say("{friend}: Nobody's gonna talk about {n9}? Okay. Cool. Normal trip. I'm gonna dissociate.", 3.6f);
+            Say("MR. BARNABY: Buses unload in an orderly fashion! Move it, move it! Your future awaits! It's shaped like a barn!", 3.8f);
         }
     }
     UpdateBusIncident(dt);
@@ -3491,7 +3497,11 @@ static void UpdateBus(float dt)
         if (gTalk.npc == 9 && !gChars[9].alive) CloseTalk();
         return;
     }
-    // look around with arrow keys
+    UpdateBusExit(dt);
+    if (gBusExitStage >= 2) return;
+    // look around with mouse or arrow keys
+    Vector2 md = GetMouseDelta();
+    gBusYaw += md.x * 0.0026f;
     if (IsKeyDown(KEY_LEFT)) gBusYaw -= 1.45f * dt;
     if (IsKeyDown(KEY_RIGHT)) gBusYaw += 1.45f * dt;
     gBusYaw = ClampF(gBusYaw, PI_F * 0.5f - 1.35f, PI_F * 0.5f + 1.35f);
@@ -3505,6 +3515,14 @@ static void UpdateBus(float dt)
     gBusLocalPlayer.z += mz * 2.0f * dt;
     gBusLocalPlayer.x = ClampF(gBusLocalPlayer.x, -3.50f, 3.44f);
     gBusLocalPlayer.z = ClampF(gBusLocalPlayer.z, -0.43f, 0.43f);
+    if (gBusExitStage == 1)
+    {
+        gInteractNpc = -1;
+        gInteractMode = IM_NONE;
+        // Walk to the front door to step off with everyone else.
+        if (gBusLocalPlayer.x >= 3.02f) { InitTour(false); return; }
+        return;
+    }
     gInteractNpc = FindNearestBusNpc();
     gInteractMode = (gInteractNpc >= 0) ? IM_TALK : IM_NONE;
     if (gTalk.openGuard > 0.0f) gTalk.openGuard -= dt;
@@ -3512,10 +3530,6 @@ static void UpdateBus(float dt)
     {
         gSynth.Kick();
         BeginTalk(gInteractNpc);
-    }
-    if (gBusArrived && !gTalk.active && IsKeyPressed(KEY_ENTER))
-    {
-        InitTour();
     }
 }
 
@@ -3530,9 +3544,15 @@ static int gTourIdx = 0;
 static bool gTourMoving = false;
 static bool gTourDone = false;
 static float gTourPause = 0.0f;
-static Vector3 gTeacherPos = {13.0f, 0.0f, 21.5f};
+static Vector3 gTeacherPos = {28.2f, 0.0f, 30.6f};
 static Vector3 gNpcPos[10];
 static float gNpcBob[10];
+static bool gNpcGone[10];
+static bool gBarnabyChasing = false;
+static bool gBarnabyDragging = false;
+static float gTourDoneT = 0.0f;
+static float gBarnabyDragT = 0.0f;
+static Vector3 gBarnabyDragPlayerStart = {28.1f, 0.0f, 33.2f};
 
 static Vector3 TourTeacherPos() { return gTeacherPos; }
 
@@ -3540,25 +3560,25 @@ static void TourSpeech(int idx)
 {
     if (idx == 0)
     {
-        Say("MR. BARNABY: Alright, class, eyes up. These grape rows are older than the school.", 4.0f);
-        Say("MR. BARNABY: Walk in pairs, stay behind me, and don't touch the equipment.", 4.0f);
+        Say("MR. BARNABY: Alright, class, eyes up! These grape rows are older than my divorce! They're also older than the school!", 4.2f);
+        Say("MR. BARNABY: Walk in pairs! Stay behind me! And don't touch the equipment! It touches back! HA HA! That was a joke! Please laugh!", 4.6f);
     }
     else if (idx == 1)
     {
-        Say("MR. BARNABY: These vines were planted before any of us were born. Sonoma soil remembers everything.", 4.6f);
-        Say("MR. BARNABY: And don't worry about the red stains on the fence. Grape juice.", 4.0f);
-        Say("ADDIE: ...Don't lean on that fence. It's older than it looks.", 3.0f);
+        Say("MR. BARNABY: These vines were planted before any of us were born! Sonoma soil remembers everything! Especially your permanent records!", 4.8f);
+        Say("MR. BARNABY: Don't worry about the red stains on the fence! It's grape juice! Artisanal! Locally sourced! ...Probably grape juice!", 4.4f);
+        Say("ADDIE: ...Don't lean on that fence. It's older than it looks. And it bites.", 3.0f);
     }
     else if (idx == 2)
     {
-        Say("MR. BARNABY: That's the old farmhouse. Those silos held grain for a hundred years.", 4.4f);
-        Say("MR. BARNABY: Addie's family ran this place. She's... very dedicated.", 4.0f);
-        Say("ADDIE: She locks the doors at night. You get used to it.", 2.8f);
+        Say("MR. BARNABY: That's the old farmhouse! Those silos held grain for a hundred years! Now they hold secrets! And grain!", 4.6f);
+        Say("MR. BARNABY: Addie's family ran this place! She's... very dedicated! She got a perfect attendance award once! For staying! Always staying!", 4.8f);
+        Say("ADDIE: ...Doors are funny things. You don't miss them until they lock.", 3.0f);
     }
     else
     {
-        Say("MR. BARNABY: Everybody inside the processing barn. Single file, follow me.", 4.0f);
-        Say("MR. BARNABY: Watch your step. Those floor drains are original.", 3.8f);
+        Say("MR. BARNABY: Everybody inside the processing barn! Single file! Follow me! And ignore the smell! It's the smell of LEARNING!", 4.6f);
+        Say("MR. BARNABY: Watch your step! Those floor drains are original! And so is the... ambiance!", 4.0f);
     }
 }
 
@@ -3576,41 +3596,56 @@ static void PlaceTourGroupAtTeacher()
     }
 }
 
-static void InitTour()
+static Vector2 TourLeaderTarget()
+{
+    if (gTourIdx <= 0) return Vector2{28.2f, 23.6f}; // east side of the parked bus
+    return TOUR_PTS[gTourIdx - 1];
+}
+
+static void InitTour(bool dragged)
 {
     gState = ST_TOUR;
     gStateTime = 0.0f;
     gTalk.active = false;
     gInteractNpc = -1;
     gInteractMode = IM_NONE;
-    EnableCursor();
-    gPlayer.pos = V3(26.2f, 0.0f, 30.0f);
+    DisableCursor(); // locked mouse-look + WASD
+    gPlayer.pos = V3(28.1f, 0.0f, 33.2f);
     gPlayer.pos.y = TerrainH(gPlayer.pos.x, gPlayer.pos.z);
-    gPlayer.yaw = -0.98f;
-    gPlayer.pitch = 0.03f;
+    gPlayer.yaw = 0.03f;
+    gPlayer.pitch = 0.02f;
     gPlayer.bobPhase = 0.0f;
     gPlayer.bobAmount = 0.0f;
     for (int i = 0; i <= 8; i++) gChars[i].alive = true;
     gChars[9].alive = false; // the phone kid never got off the bus
+    for (int i = 0; i < 10; i++) gNpcGone[i] = (i == 9);
     gTourIdx = 0;
-    gTourMoving = false;
+    gTourMoving = true;
     gTourDone = false;
-    gTourPause = 6.0f;
-    gTeacherPos = V3(TOUR_PTS[0].x, 0.0f, TOUR_PTS[0].y);
+    gTourPause = 0.0f;
+    gTourDoneT = 0.0f;
+    gBarnabyChasing = false;
+    gBarnabyDragging = false;
+    gBarnabyDragT = 0.0f;
+    gTeacherPos = V3(28.2f, 0.0f, 30.6f);
     gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
     PlaceTourGroupAtTeacher();
     ClearSubs();
-    Say("MR. BARNABY: Everybody off! Single file, stay behind me. First stop: the grape rows.", 4.2f);
-    Say("ADDIE: ...Stay close to Mr. Barnaby. He knows the way.", 2.8f);
-    TourSpeech(0);
+    if (dragged)
+        SayNow("MR. BARNABY: Out you come, {name}! Field trip rule number one: NO LAGGING! I've got a permission slip for this!", 3.8f);
+    else
+        SayNow("MR. BARNABY: Everybody off the bus! Form a line! Buddy system! If you don't have a buddy, pick a bush and befriend it!", 3.8f);
+    Say("ADDIE: ...The bus was safer. Too bad you all got off.", 2.8f);
+    Say("MR. BARNABY: First stop: the grape rows! Follow me! Do NOT touch the grapes! They are NOT for snacking!", 3.4f);
 }
 
 static int FindNearestTourNpc()
 {
+    if (gTourDone) return -1; // after the tour, everyone heads inside
     int best = -1; float bd = 4.8f;
     for (int i = 0; i <= 9; i++)
     {
-        if (!gChars[i].alive) continue;
+        if (!gChars[i].alive || gNpcGone[i]) continue;
         Vector3 p = (i == 1) ? gTeacherPos : gNpcPos[i];
         float d = DistXZ(gPlayer.pos, p);
         if (d < bd) { bd = d; best = i; }
@@ -3623,19 +3658,57 @@ static void UpdateTour(float dt)
     if (gTalk.openGuard > 0.0f) gTalk.openGuard -= dt;
     if (gTalk.active) return; // the whole field trip waits while you chat
 
-    // Mr. Barnaby leads the oblivious tour
+    // Mr. Barnaby caught the player: drag them through the barn door.
+    if (gBarnabyDragging)
+    {
+        gBarnabyDragT += dt;
+        const float dur = 1.95f;
+        float k = SmoothStep(0.0f, dur, gBarnabyDragT);
+        Vector3 seam = V3(22.0f, 0.0f, 0.25f);
+        Vector3 inside = V3(22.0f, FLOOR_Y, -2.6f);
+        Vector3 pp;
+        if (k < 0.58f) pp = VLerp(gBarnabyDragPlayerStart, seam, SmoothStep(0.0f, 0.58f, k));
+        else pp = VLerp(seam, inside, SmoothStep(0.58f, 1.0f, k));
+        gPlayer.pos.x = pp.x;
+        gPlayer.pos.z = pp.z;
+        gPlayer.pos.y = (pp.z > -1.6f) ? TerrainH(pp.x, pp.z) : pp.y;
+        float dirX = (k < 0.58f) ? (seam.x - gBarnabyDragPlayerStart.x) : (inside.x - seam.x);
+        float dirZ = (k < 0.58f) ? (seam.z - gBarnabyDragPlayerStart.z) : (inside.z - seam.z);
+        if (fabsf(dirX) + fabsf(dirZ) > 0.001f) gPlayer.yaw = atan2f(dirX, -dirZ);
+        gPlayer.pitch = 0.0f;
+        gPlayer.bobPhase += dt * 9.0f;
+        gPlayer.bobAmount = 0.035f;
+        Vector3 behind = V3(pp.x - sinf(gPlayer.yaw) * 0.82f, 0.0f, pp.z + cosf(gPlayer.yaw) * 0.82f);
+        behind.y = (behind.z > -1.6f) ? TerrainH(behind.x, behind.z) : FLOOR_Y;
+        gTeacherPos = behind;
+        gNpcPos[1] = gTeacherPos;
+        gNpcBob[1] += dt * 9.0f;
+        if (gBarnabyDragT >= dur) { gBarnabyDragging = false; StartLockdown(); }
+        return;
+    }
+
+    // Mr. Barnaby leads the oblivious tour from the bus door to the barn.
     if (gTourMoving)
     {
-        Vector3 target = V3(TOUR_PTS[gTourIdx].x, 0.0f, TOUR_PTS[gTourIdx].y);
+        Vector2 tt = TourLeaderTarget();
+        Vector3 target = V3(tt.x, 0.0f, tt.y);
         Vector3 d = V3(target.x - gTeacherPos.x, 0.0f, target.z - gTeacherPos.z);
         float dist = sqrtf(d.x * d.x + d.z * d.z);
-        float step = 2.95f * dt;
+        float step = 3.05f * dt;
         if (dist <= step)
         {
             gTeacherPos.x = target.x; gTeacherPos.z = target.z;
             gTourMoving = false;
-            gTourPause = (gTourIdx == 3) ? 4.2f : 5.6f;
-            TourSpeech(gTourIdx);
+            if (gTourIdx == 0)
+            {
+                gTourPause = 1.4f;
+            }
+            else
+            {
+                int speechIdx = gTourIdx - 1;
+                gTourPause = (speechIdx == 3) ? 4.2f : 5.6f;
+                TourSpeech(speechIdx);
+            }
         }
         else
         {
@@ -3643,18 +3716,17 @@ static void UpdateTour(float dt)
             gTeacherPos.z += d.z / dist * step;
         }
     }
-    else
+    else if (!gTourDone)
     {
         gTourPause -= dt;
         if (gTourPause <= 0.0f)
         {
-            if (gTourIdx >= 3)
+            if (gTourIdx >= 4)
             {
-                if (!gTourDone)
-                {
-                    gTourDone = true;
-                    Say("MR. BARNABY: Right this way, class. Inside the barn. Don't lag behind.", 3.6f);
-                }
+                gTourDone = true;
+                gTourDoneT = 0.0f;
+                SayNow("MR. BARNABY: Right this way, class! Inside the barn! Mind the gap! It's a metaphor! Probably a real gap too!", 3.8f);
+                Say("MR. BARNABY: In! In! In! Single file! The barn isn't going to tour itself!", 3.2f);
             }
             else
             {
@@ -3666,33 +3738,119 @@ static void UpdateTour(float dt)
     gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
     gNpcPos[1] = gTeacherPos;
     gNpcBob[1] += dt * (gTourMoving ? 7.5f : 1.5f);
-    // Addie and every classmate trail Mr. Barnaby in formation.
-    for (int i = 0; i <= 9; i++)
+
+    if (!gTourDone)
     {
-        if (i == 1 || !gChars[i].alive) continue;
-        Vector2 off = TOUR_OFFSETS[i];
-        float tx = gTeacherPos.x + off.x, tz = gTeacherPos.z + off.y;
-        float dx = tx - gNpcPos[i].x, dz = tz - gNpcPos[i].z;
-        float dist = sqrtf(dx * dx + dz * dz);
-        float step = 4.45f * dt;
-        if (dist > 0.12f)
+        // Addie and every classmate trail Mr. Barnaby in formation.
+        for (int i = 0; i <= 9; i++)
         {
-            float mv = fminf(step, dist);
-            gNpcPos[i].x += dx / dist * mv;
-            gNpcPos[i].z += dz / dist * mv;
-            gNpcBob[i] += dt * 8.5f;
+            if (i == 1 || !gChars[i].alive || gNpcGone[i]) continue;
+            Vector2 off = TOUR_OFFSETS[i];
+            float tx = gTeacherPos.x + off.x, tz = gTeacherPos.z + off.y;
+            float dx = tx - gNpcPos[i].x, dz = tz - gNpcPos[i].z;
+            float dist = sqrtf(dx * dx + dz * dz);
+            float step = 4.45f * dt;
+            if (dist > 0.12f)
+            {
+                float mv = fminf(step, dist);
+                gNpcPos[i].x += dx / dist * mv;
+                gNpcPos[i].z += dz / dist * mv;
+                gNpcBob[i] += dt * 8.5f;
+            }
+            else gNpcBob[i] += dt * 1.2f;
+            gNpcPos[i].y = TerrainH(gNpcPos[i].x, gNpcPos[i].z);
         }
-        else gNpcBob[i] += dt * 1.2f;
-        gNpcPos[i].y = TerrainH(gNpcPos[i].x, gNpcPos[i].z);
+    }
+    else
+    {
+        // Everyone except Mr. Barnaby walks into the barn and disappears inside.
+        for (int i = 0; i <= 9; i++)
+        {
+            if (i == 1 || !gChars[i].alive || gNpcGone[i]) continue;
+            Vector3 door = V3(22.0f, 0.0f, -0.30f);
+            Vector3 inside = V3(22.0f, FLOOR_Y, -4.8f);
+            float toDoor = DistXZ(gNpcPos[i], door);
+            Vector3 tgt = (toDoor > 0.55f) ? door : inside;
+            float dx = tgt.x - gNpcPos[i].x, dz = tgt.z - gNpcPos[i].z;
+            float dist = sqrtf(dx * dx + dz * dz);
+            float step = 4.25f * dt;
+            if (dist > 0.01f)
+            {
+                float mv = fminf(step, dist);
+                gNpcPos[i].x += dx / dist * mv;
+                gNpcPos[i].z += dz / dist * mv;
+                gNpcBob[i] += dt * 9.0f;
+            }
+            gNpcPos[i].y = (gNpcPos[i].z > -1.6f) ? TerrainH(gNpcPos[i].x, gNpcPos[i].z) : FLOOR_Y;
+            if (gNpcPos[i].z < -2.5f) gNpcGone[i] = true;
+        }
+
+        gTourDoneT += dt;
+        if (!gBarnabyChasing)
+        {
+            // He waits right at the barn door, then comes after the lagging player.
+            Vector3 doorStand = V3(22.0f, 0.0f, 0.35f);
+            float dx = doorStand.x - gTeacherPos.x, dz = doorStand.z - gTeacherPos.z;
+            float dist = sqrtf(dx * dx + dz * dz);
+            float step = 3.5f * dt;
+            if (dist > 0.10f)
+            {
+                float mv = fminf(step, dist);
+                gTeacherPos.x += dx / dist * mv;
+                gTeacherPos.z += dz / dist * mv;
+                gNpcBob[1] += dt * 8.0f;
+            }
+            gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
+            gNpcPos[1] = gTeacherPos;
+            if (gTourDoneT >= 3.4f || (gTourDoneT > 1.5f && DistXZ(gPlayer.pos, doorStand) > 9.5f))
+            {
+                gBarnabyChasing = true;
+                gSynth.SfxTalkBlip(2);
+                SayNow("MR. BARNABY: {name}! You're lagging! LAGGING IS A CRIME IN MY CLASSROOM! I'm coming to get you!", 3.4f);
+                Say("MR. BARNABY: This is called a TEACHABLE MOMENT!", 2.3f);
+            }
+        }
+        else
+        {
+            float dx = gPlayer.pos.x - gTeacherPos.x, dz = gPlayer.pos.z - gTeacherPos.z;
+            float dist = sqrtf(dx * dx + dz * dz);
+            float sp = fminf(8.9f, 6.4f + gTourDoneT * 0.08f);
+            if (dist > 0.01f)
+            {
+                float step = sp * dt;
+                float mv = fminf(step, dist);
+                gTeacherPos.x += dx / dist * mv;
+                gTeacherPos.z += dz / dist * mv;
+                gNpcBob[1] += dt * 11.0f;
+            }
+            CollideTourWorld(gTeacherPos, 0.48f);
+            gTeacherPos.y = TerrainH(gTeacherPos.x, gTeacherPos.z);
+            gNpcPos[1] = gTeacherPos;
+            if (dist < 1.50f)
+            {
+                gBarnabyDragging = true;
+                gBarnabyDragT = 0.0f;
+                gBarnabyDragPlayerStart = gPlayer.pos;
+                gTalk.active = false;
+                gSynth.SfxTalkBlip(2);
+                SayNow("MR. BARNABY: GOTCHA! You're getting the FULL field trip experience, whether you like it or not!", 3.2f);
+            }
+        }
     }
 
-    // player movement: WASD, arrows look, shift sprints
+    // Player movement: locked mouse-look, WASD move, shift sprints, arrows also look.
+    Vector2 md = GetMouseDelta();
+    gPlayer.yaw += md.x * 0.0029f;
+    gPlayer.pitch -= md.y * 0.0025f;
     if (IsKeyDown(KEY_LEFT)) gPlayer.yaw -= 1.9f * dt;
     if (IsKeyDown(KEY_RIGHT)) gPlayer.yaw += 1.9f * dt;
+    if (IsKeyDown(KEY_UP)) gPlayer.pitch += 1.4f * dt;
+    if (IsKeyDown(KEY_DOWN)) gPlayer.pitch -= 1.4f * dt;
+    gPlayer.pitch = ClampF(gPlayer.pitch, -1.25f, 1.25f);
     Vector3 f = PlayerForwardXZ(gPlayer.yaw), r = PlayerRightXZ(gPlayer.yaw);
     float mf = 0.0f, mr = 0.0f;
-    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) mf += 1.0f;
-    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) mf -= 1.0f;
+    if (IsKeyDown(KEY_W)) mf += 1.0f;
+    if (IsKeyDown(KEY_S)) mf -= 1.0f;
     if (IsKeyDown(KEY_D)) mr += 1.0f;
     if (IsKeyDown(KEY_A)) mr -= 1.0f;
     Vector3 move = VAdd(VMul(f, mf), VMul(r, mr));
@@ -3709,23 +3867,25 @@ static void UpdateTour(float dt)
     else gPlayer.bobAmount += (0.0f - gPlayer.bobAmount) * fminf(1.0f, dt * 8.0f);
     CollideTourWorld(gPlayer.pos, 0.42f);
     gPlayer.pos.y = TerrainH(gPlayer.pos.x, gPlayer.pos.z);
-    // gentle pitch follow for looking up/down at the farm
-    gPlayer.pitch += ((IsKeyDown(KEY_PAGE_UP) ? 0.4f : 0.0f) - (IsKeyDown(KEY_PAGE_DOWN) ? 0.5f : 0.0f) - gPlayer.pitch) * fminf(1.0f, dt * 1.8f);
 
-    gInteractNpc = FindNearestTourNpc();
-    // Near the barn door, Mr. Barnaby always takes priority so [E] reliably starts the lockdown.
-    if (gTourDone && DistXZ(gPlayer.pos, gTeacherPos) <= 5.2f)
+    gInteractNpc = -1;
+    gInteractMode = IM_NONE;
+    if (gTourDone)
     {
-        gInteractNpc = 1;
-        gInteractMode = IM_ENTER_BARN;
+        // Walk straight into the barn door to trigger the lockdown yourself.
+        if (fabsf(gPlayer.pos.x - 22.0f) <= 2.35f && gPlayer.pos.z <= 0.95f)
+        {
+            StartLockdown();
+            return;
+        }
+        return;
     }
-    else if (gInteractNpc < 0) gInteractMode = IM_NONE;
-    else gInteractMode = IM_TALK;
+    gInteractNpc = FindNearestTourNpc();
+    gInteractMode = (gInteractNpc >= 0) ? IM_TALK : IM_NONE;
     if (IsKeyPressed(KEY_E) && !gTalk.active && gInteractNpc >= 0)
     {
         gSynth.Kick();
-        if (gInteractMode == IM_ENTER_BARN) StartLockdown();
-        else BeginTalk(gInteractNpc);
+        BeginTalk(gInteractNpc);
     }
 }
 
@@ -3746,11 +3906,11 @@ static void StartLockdown()
     gCamShake = 0.85f;
     gScreenFlash = 0.35f;
     SayNow("*CLANG!* The blast doors seal. Nobody is getting out.", 2.8f);
-    Say("ADDIE: Everybody stays. You wanted the full Sonoma tour.", 2.5f);
-    Say("MR. BARNABY: You heard her, class. Stay calm. Nobody touches that exit.", 2.8f);
-    Say("{friend}: Mr. Barnaby, why do you have a key to the doors?!", 2.6f);
-    Say("MR. BARNABY: Eyes forward, class. Addie, whenever you're ready.", 2.6f);
-    Say("Smash the 3 lock generators with your pipe. Then hit Addie 3 times.", 3.2f);
+    Say("ADDIE: Everybody stays. You wanted the full Sonoma tour. Now you get the deluxe package.", 2.8f);
+    Say("MR. BARNABY: Oh no! Oh geez! Class, stay calm! I'll... I'll go find the breaker! Or a door! Or an adultier adult!", 3.2f);
+    Say("{friend}: Mr. Barnaby, don't leave us with her!", 2.2f);
+    Say("MR. BARNABY: I'm not leaving! I'm scouting! From a safe distance! Like a brave leader!", 2.8f);
+    Say("Smash the 3 lock generators with your pipe! Then hit Addie 3 times!", 3.0f);
 }
 static void UpdateLockdown(float dt) { (void)dt; }
 
@@ -3911,9 +4071,9 @@ static void ResetArenaNpcs()
     gArenaNpc[9].alive = false;
     gChars[0].alive = true;
     gChars[1].alive = true;
-    // Mr. Barnaby stays by the side wall, calm and untouched - he knows Addie.
+    // Mr. Barnaby starts near the wall and runs from the danger like everyone else.
     gTeacherPos = V3(33.0f, FLOOR_Y, -4.0f);
-    gTeacherTauntT = 13.0f;
+    gTeacherTauntT = 12.0f;
     gSliceHalves.clear();
     gBloodPools.clear();
 }
@@ -4033,15 +4193,61 @@ static void UpdateArenaNpcs(float dt)
         if (!n.alive) continue;
         if (gAddie.mode == AM_CHARGE && DistXZ(n.pos, gAddie.pos) < 1.35f) SliceNpc(i, gAddie.pos);
     }
+    // Mr. Barnaby runs from the danger like everyone else (he is suspiciously lucky).
+    if (gState == ST_ARENA && gChars[1].alive)
+    {
+        float vx = 0.0f, vz = 0.0f;
+        auto repel = [&](Vector3 src, float range, float weight)
+        {
+            float rx = gTeacherPos.x - src.x, rz = gTeacherPos.z - src.z;
+            float rd = sqrtf(rx * rx + rz * rz);
+            if (rd < range && rd > 0.001f)
+            {
+                float k = (range - rd) / range;
+                vx += rx / rd * weight * k;
+                vz += rz / rd * weight * k;
+            }
+        };
+        if (gAddie.alive) repel(gAddie.pos, 8.5f, 2.2f);
+        for (int s = 0; s < 3; s++) repel(gSaws[s].pos, 6.2f, 3.0f);
+        for (int h = 0; h < 2; h++)
+        {
+            Vector3 hk = HookKillPoint(h);
+            if (hk.y < 2.8f) repel(hk, 2.6f, 2.6f);
+        }
+        float vl = sqrtf(vx * vx + vz * vz);
+        if (vl < 0.05f)
+        {
+            float ang = gArenaT * 0.65f + 1.3f;
+            vx = cosf(ang); vz = sinf(ang); vl = 1.0f;
+        }
+        vx /= vl; vz /= vl;
+        gTeacherPos.x += vx * 4.7f * dt;
+        gTeacherPos.z += vz * 4.7f * dt;
+        gTeacherPos.x = ClampF(gTeacherPos.x, 10.8f, 33.2f);
+        gTeacherPos.z = ClampF(gTeacherPos.z, -20.7f, -3.5f);
+        for (int s = 0; s < 3; s++)
+        {
+            float rx = gTeacherPos.x - gSaws[s].pos.x, rz = gTeacherPos.z - gSaws[s].pos.z;
+            float rd = sqrtf(rx * rx + rz * rz);
+            float minD = gSaws[s].radius + 1.3f;
+            if (rd < minD && rd > 0.001f)
+            {
+                gTeacherPos.x = gSaws[s].pos.x + rx / rd * minD;
+                gTeacherPos.z = gSaws[s].pos.z + rz / rd * minD;
+            }
+        }
+        gTeacherPos.y = FLOOR_Y;
+    }
     if (gTeacherTauntT > 0.0f) gTeacherTauntT -= dt;
     else if (gState == ST_ARENA)
     {
         gTeacherTauntT = RandRange(16.0f, 25.0f);
         static const char *taunts[4] = {
-            "MR. BARNABY: Addie, please. They're just students.",
-            "MR. BARNABY: Class, stay close to the walls. This is all part of the lesson.",
-            "MR. BARNABY: Nobody panic. I have everything under control.",
-            "MR. BARNABY: Addie and I had a deal. ...I mean, a plan!",
+            "MR. BARNABY: This is NOT what the permission slip promised!",
+            "MR. BARNABY: I'm calling the school board! As soon as I find a phone!",
+            "MR. BARNABY: Stay behind me, class! Wait, no, I'll stand behind YOU!",
+            "MR. BARNABY: Addie, this is a very unsafe learning environment! I'm writing you up!",
         };
         Say(taunts[RandInt(0, 3)], 2.6f);
     }
@@ -4154,8 +4360,7 @@ static void ResetArena(bool fromStory)
     ResetArenaNpcs();
     UpdateHazardsPositions();
     ClearSubs();
-    EnableCursor();
-    DisableCursor(); // smooth first-person mouse-look
+    DisableCursor(); // locked mouse-look + WASD
     if (!fromStory)
     {
         gSynth.SfxRespawn();
@@ -4944,7 +5149,7 @@ static void DrawWorldShadows(Vector3 busRoot, bool arenaView)
         {
             for (int i = 0; i <= 9; i++)
             {
-                if (!gChars[i].alive) continue;
+                if (!gChars[i].alive || gNpcGone[i]) continue;
                 Vector3 base = (i == 1) ? gTeacherPos : gNpcPos[i];
                 float gy = TerrainH(base.x, base.z) + 0.035f;
                 DrawCylinderEx(V3(base.x + 0.30f, gy, base.z - 0.22f), V3(base.x + 0.30f, gy + 0.006f, base.z - 0.22f), 0.62f, 0.58f, 14, Color{0, 0, 0, 88});
@@ -5066,7 +5271,7 @@ static void RenderWorld(float dt)
     {
         for (int i = 0; i <= 9; i++)
         {
-            if (!gChars[i].alive) continue;
+            if (!gChars[i].alive || gBusNpcOff[i]) continue;
             float h = 1.18f;
             Vector3 local = BusCharLocalCenter(i, h);
             Vector3 wc = VAdd(busRoot, V3(local.x, local.y + 0.015f * sinf(gBusT * 11.0f + (float)i), local.z));
@@ -5087,7 +5292,7 @@ static void RenderWorld(float dt)
     {
         for (int i = 0; i <= 9; i++)
         {
-            if (!gChars[i].alive) continue;
+            if (!gChars[i].alive || gNpcGone[i]) continue;
             Vector3 base = (i == 1) ? gTeacherPos : gNpcPos[i];
             float bob = 0.035f * fabsf(sinf(gNpcBob[i]));
             Vector3 wc = V3(base.x, base.y + 1.43f + bob, base.z);
@@ -5115,10 +5320,10 @@ static void RenderWorld(float dt)
             if (gAddie.hitFlash > 0.0f) tint = ColMix(WHITE, Col(255, 190, 160, 255), Clamp01(gAddie.hitFlash));
             DrawCharacterBillboard(0, c, h, tint);
         }
-        // Mr. Barnaby stands calm by the side wall, untouched by every trap
+        // Mr. Barnaby runs around like a very lucky chaperone
         if (gChars[1].alive)
         {
-            float tb = 0.03f * sinf(gWorldTime * 1.7f);
+            float tb = 0.055f * fabsf(sinf(gWorldTime * 8.5f));
             DrawCharacterBillboard(1, V3(gTeacherPos.x, FLOOR_Y + 1.43f + tb, gTeacherPos.z), 2.86f, Color{236, 238, 244, 255});
         }
         // panicking classmates running through the live hazards, plus gore
@@ -5260,10 +5465,9 @@ static bool arenaViewState() { return gState == ST_ARENA || gState == ST_DEATH |
 
 static void DrawHudPanel(Rectangle r, bool alert = false)
 {
-    DrawRectangleRec(Rectangle{r.x + 3.0f * gUiS, r.y + 4.0f * gUiS, r.width, r.height}, Color{0, 0, 0, 110});
-    DrawRectangleRec(r, Color{0, 0, 0, 132});
-    DrawRectangleLinesEx(r, 2.0f * gUiS, Color{0, 0, 0, 235});
-    DrawRectangleRec(Rectangle{r.x + 2.0f * gUiS, r.y + 2.0f * gUiS, r.width - 4.0f * gUiS, 2.0f * gUiS}, alert ? Col(176, 42, 32, 220) : Col(166, 148, 118, 150));
+    unsigned seed = 260u + (unsigned)((int)(r.y / fmaxf(gUiS, 0.001f)) * 7);
+    DrawWoodPlank(r, seed, gUiS, false, false, 0.58f);
+    if (alert) DrawRectangleRec(Rectangle{r.x, r.y + r.height - 4.0f * gUiS, r.width, 4.0f * gUiS}, Col(128, 36, 28, 165));
 }
 
 static float SubtitleRadarLift()
@@ -5315,7 +5519,7 @@ static void DrawRadar()
         fwd = V3(1, 0, 0);
         for (int i = 0; i <= 9; i++)
         {
-            if (!gChars[i].alive) continue;
+            if (!gChars[i].alive || gBusNpcOff[i]) continue;
             float hh = 1.18f;
             Vector3 lp = BusCharLocalCenter(i, hh);
             Color bc = (i == 2) ? Col(255, 196, 64, 255) : (i == 0 ? Col(235, 64, 48, 255) : (i == 1 ? Col(228, 226, 214, 255) : gChars[i].accent));
@@ -5326,7 +5530,7 @@ static void DrawRadar()
     {
         for (int i = 0; i <= 9; i++)
         {
-            if (!gChars[i].alive) continue;
+            if (!gChars[i].alive || gNpcGone[i]) continue;
             Vector3 p = (i == 1) ? gTeacherPos : gNpcPos[i];
             Color bc = (i == 2) ? Col(255, 196, 64, 255) : (i == 0 ? Col(235, 64, 48, 255) : (i == 1 ? Col(228, 226, 214, 255) : gChars[i].accent));
             DrawRadarBlip(c, R, V2(p.x - ppos.x, p.z - ppos.z), bc, i == 2 ? 10.0f : 8.0f);
@@ -5371,15 +5575,15 @@ static void DrawHUD()
     float s = gUiS;
     float pw = 276.0f * s, ph = 66.0f * s, gap = 8.0f * s;
     float x = gW - 20.0f * s - pw, y = 16.0f * s;
-    float outlinePx = 2.2f * s;
-    Color fill = ColBone, labelCol = Col(198, 178, 142, 255), black = Color{0, 0, 0, 255};
+    float outlinePx = 1.4f * s;
+    Color fill = Col(236, 222, 198, 255), labelCol = Col(208, 188, 156, 255), black = Color{18, 12, 9, 165};
     bool alert = (gState == ST_ARENA || gState == ST_LOCKDOWN);
 
     // CLOCK
     Rectangle b1 = Rectangle{x, y, pw, ph};
     DrawHudPanel(b1, alert);
     DrawBlockRaw("CLOCK", x + 12.0f * s, y + 8.0f * s, 2.35f * s, labelCol, black, outlinePx);
-    DrawBlockRight(ClockString(), x + pw - 12.0f * s, y + 28.0f * s, 4.0f * s, fill, black, outlinePx, Col(42, 10, 8, 210), 2.0f * s);
+    DrawBlockRight(ClockString(), x + pw - 12.0f * s, y + 28.0f * s, 4.0f * s, fill, black, outlinePx);
 
     // FRIENDS ALIVE
     y += ph + gap;
@@ -5389,7 +5593,7 @@ static void DrawHUD()
     DrawBlockRaw("FRIENDS ALIVE", x + 12.0f * s, y + 8.0f * s, 2.35f * s, labelCol, black, outlinePx);
     char fbuf[24];
     snprintf(fbuf, sizeof(fbuf), "%d / 8", alive);
-    DrawBlockRight(fbuf, x + pw - 12.0f * s, y + 28.0f * s, 4.0f * s, alive == 0 ? Col(238, 62, 44, 255) : fill, black, outlinePx, Col(42, 10, 8, 210), 2.0f * s);
+    DrawBlockRight(fbuf, x + pw - 12.0f * s, y + 28.0f * s, 4.0f * s, alive == 0 ? Col(236, 96, 76, 255) : fill, black, outlinePx);
 
     // WEAPON
     y += ph + gap;
@@ -5397,12 +5601,12 @@ static void DrawHUD()
     DrawHudPanel(b3, alert);
     DrawBlockRaw("WEAPON", x + 12.0f * s, y + 8.0f * s, 2.35f * s, labelCol, black, outlinePx);
     const char *wpn = (gState == ST_ARENA) ? "STEEL PIPE" : "NONE";
-    DrawBlockRight(wpn, x + pw - 12.0f * s, y + 29.0f * s, 3.25f * s, gState == ST_ARENA ? Col(255, 206, 116, 255) : fill, black, outlinePx, Col(42, 10, 8, 210), 2.0f * s);
+    DrawBlockRight(wpn, x + pw - 12.0f * s, y + 29.0f * s, 3.25f * s, gState == ST_ARENA ? Col(236, 210, 170, 255) : fill, black, outlinePx);
 
-    // minimal objective line top-left (chunky outlined block text, no panel clutter)
+    // minimal objective line top-left
     std::string obj;
-    if (gState == ST_BUS) obj = gBusArrived ? "TALK, THEN [ENTER] TO UNLOAD" : "RIDE TO ADDIE'S FARM";
-    else if (gState == ST_TOUR) obj = gTourDone ? "FOLLOW MR. BARNABY INSIDE" : "FOLLOW MR. BARNABY";
+    if (gState == ST_BUS) obj = gBusArrived ? (gBusExitStage == 2 ? "MR. BARNABY IS DRAGGING YOU OFF" : "WALK OFF THE BUS") : "RIDE TO ADDIE'S FARM";
+    else if (gState == ST_TOUR) obj = gTourDone ? (gBarnabyChasing ? "GET INSIDE THE BARN!" : "ENTER THE BARN") : "FOLLOW MR. BARNABY";
     else if (gState == ST_ARENA)
     {
         char ob[64];
@@ -5412,7 +5616,7 @@ static void DrawHUD()
     }
     if (!obj.empty())
     {
-        DrawBlockRaw(obj, 22.0f * s, 22.0f * s, 2.7f * s, alert ? Col(255, 148, 112, 255) : ColBone, Color{0, 0, 0, 235}, 3.0f * s, Col(24, 8, 6, 160), 2.0f * s);
+        DrawBlockRaw(obj, 22.0f * s, 22.0f * s, 2.7f * s, alert ? Col(242, 180, 150, 255) : Col(236, 222, 198, 255), Color{20, 14, 10, 215}, 2.0f * s);
     }
     DrawRadar();
 }
@@ -5425,11 +5629,10 @@ static void DrawPromptStrip(const std::string &text, float yVirtual, Color fill 
     float tw = BlockWidth(text, px);
     float w = tw + 44.0f * s, h = 42.0f * s;
     float x = (gW - w) * 0.5f, y = gUiY + yVirtual * s;
-    DrawRectangleRec(Rectangle{x + 3.0f * s, y + 4.0f * s, w, h}, Color{0, 0, 0, 120});
-    DrawRectangleRec(Rectangle{x, y, w, h}, Color{0, 0, 0, 170});
-    DrawRectangleLinesEx(Rectangle{x, y, w, h}, 2.0f * s, Color{8, 7, 6, 255});
-    DrawRectangleRec(Rectangle{x + 2.0f * s, y + 2.0f * s, w - 4.0f * s, 2.0f * s}, Col(170, 132, 82, 180));
-    DrawBlockCentered(text, Rectangle{x, y, w, h}, px, fill, Color{0, 0, 0, 255}, 2.6f * s, Col(30, 10, 8, 200), 2.0f * s, 0.95f * s);
+    DrawRectangleRec(Rectangle{x, y, w, h}, Color{26, 20, 15, 210});
+    DrawRectangleRec(Rectangle{x, y + 4.0f * s, w, 1.0f * s}, Color{104, 82, 58, 105});
+    DrawRectangleRec(Rectangle{x, y + h - 5.0f * s, w, 1.0f * s}, Color{104, 82, 58, 105});
+    DrawBlockCentered(text, Rectangle{x, y, w, h}, px, fill, Color{0, 0, 0, 0}, 0.0f, Color{0, 0, 0, 0}, 0.0f, 0.95f * s);
 }
 
 static void DrawInteractionPrompt()
@@ -5437,18 +5640,22 @@ static void DrawInteractionPrompt()
     if (gTalk.active) return;
     if (gState == ST_BUS)
     {
-        if (gInteractNpc >= 0) DrawPromptStrip("[E] TALK TO " + UpperStr(gChars[gInteractNpc].name), 18.0f, Col(255, 210, 122, 255));
-        else if (gBusArrived) DrawPromptStrip("[ENTER] STEP OFF THE BUS", 18.0f, Col(255, 210, 122, 255));
-        else if (gStateTime < 16.0f) DrawPromptStrip("WASD WALK THE AISLE  /  ARROWS LOOK  /  [E] TALK", 18.0f, Col(214, 198, 170, 230));
+        if (gBusArrived && gBusExitStage == 1) DrawPromptStrip("[W] WALK OFF THE BUS WITH EVERYONE", 18.0f, Col(236, 224, 198, 240));
+        else if (gBusArrived && gBusExitStage == 2) DrawPromptStrip("MR. BARNABY HAS YOU! NO LAGGING!", 18.0f, Col(236, 224, 198, 240));
+        else if (gInteractNpc >= 0 && !gBusArrived) DrawPromptStrip("[E] TALK TO " + UpperStr(gChars[gInteractNpc].name), 18.0f, Col(236, 210, 172, 245));
+        else if (!gBusArrived && gStateTime < 16.0f) DrawPromptStrip("MOUSE LOOK  /  WASD WALK THE AISLE  /  [E] TALK", 18.0f, Col(214, 198, 170, 230));
     }
     else if (gState == ST_TOUR)
     {
-        if (gInteractMode == IM_ENTER_BARN) DrawPromptStrip("[E] FOLLOW MR. BARNABY INSIDE", 18.0f, Col(255, 156, 116, 255));
-        else if (gInteractMode == IM_TALK && gInteractNpc >= 0) DrawPromptStrip("[E] TALK TO " + UpperStr(gChars[gInteractNpc].name), 18.0f, Col(255, 210, 122, 255));
+        if (gBarnabyDragging) DrawPromptStrip("MR. BARNABY HAS YOU! NO LAGGING!", 18.0f, Col(238, 216, 186, 240));
+        else if (gBarnabyChasing) DrawPromptStrip("RUN TO THE BARN DOOR! MR. BARNABY IS CHASING YOU!", 18.0f, Col(238, 216, 186, 240));
+        else if (gTourDone) DrawPromptStrip("WALK INTO THE BARN DOOR", 18.0f, Col(236, 224, 198, 240));
+        else if (gInteractMode == IM_TALK && gInteractNpc >= 0) DrawPromptStrip("[E] TALK TO " + UpperStr(gChars[gInteractNpc].name), 18.0f, Col(236, 210, 172, 245));
+        else if (gStateTime < 7.0f) DrawPromptStrip("MOUSE LOOK  /  WASD MOVE  /  SHIFT SPRINT", 18.0f, Col(214, 198, 170, 230));
     }
     else if (gState == ST_ARENA)
     {
-        if (gStateTime < 9.0f) DrawPromptStrip("WASD MOVE  /  SHIFT SPRINT  /  LMB SWING PIPE", 66.0f, Col(226, 208, 178, 230));
+        if (gStateTime < 9.0f) DrawPromptStrip("MOUSE LOOK  /  WASD MOVE  /  SHIFT SPRINT  /  LMB SWING PIPE", 66.0f, Col(226, 208, 178, 230));
     }
 }
 
@@ -5468,26 +5675,25 @@ static void DrawDialoguePanel()
     else panelH = 18.0f * s + 30.0f * s + 8.0f * s + lineBlockH + 18.0f * s + 28.0f * s + 18.0f * s;
     float x = (gW - w) * 0.5f;
     float y = gH - 18.0f * s - panelH;
-    // panel: weathered wood board shell with rusted metal header strip + dark inset
-    DrawWoodPlank(Rectangle{x, y, w, panelH}, 811u + (unsigned)gTalk.npc, s, false, false, 0.82f);
-    DrawMetalSign(Rectangle{x + 16.0f * s, y + 12.0f * s, w - 32.0f * s, 38.0f * s}, 77u + (unsigned)gTalk.npc, s, 0.78f);
-    DrawRectangleRec(Rectangle{x + 26.0f * s, y + 56.0f * s, w - 52.0f * s, panelH - 72.0f * s}, Color{13, 11, 10, 224});
-    DrawRectangleLinesEx(Rectangle{x + 26.0f * s, y + 56.0f * s, w - 52.0f * s, panelH - 72.0f * s}, 2.0f * s, Color{52, 38, 28, 255});
+    // panel: plain wood board with soft dark inset
+    DrawWoodPlank(Rectangle{x, y, w, panelH}, 811u + (unsigned)gTalk.npc, s, false, false, 0.90f);
+    DrawWoodPlank(Rectangle{x + 16.0f * s, y + 12.0f * s, w - 32.0f * s, 38.0f * s}, 77u + (unsigned)gTalk.npc, s, false, false, 0.72f);
+    DrawRectangleRec(Rectangle{x + 22.0f * s, y + 56.0f * s, w - 44.0f * s, panelH - 66.0f * s}, Color{22, 17, 13, 210});
 
     // speaker name
     std::string spk = UpperStr(gTalk.speaker);
     if (gTalk.stage == 1 && gTalk.lastGain > 0)
     {
         char gb[32]; snprintf(gb, sizeof(gb), "BOND +%d", gTalk.lastGain);
-        DrawBlockRight(gb, x + w - 42.0f * s, y + 22.0f * s, 2.5f * s, Col(158, 232, 150, 255), Color{0, 0, 0, 255}, 2.0f * s);
+        DrawBlockRight(gb, x + w - 40.0f * s, y + 23.0f * s, 2.3f * s, Col(186, 214, 172, 255), Color{0, 0, 0, 0}, 0.0f);
     }
-    DrawBlockRaw(spk, x + 40.0f * s, y + 21.0f * s, 2.6f * s, Col(255, 208, 120, 255), Color{0, 0, 0, 255}, 2.2f * s, Col(24, 10, 8, 200), 2.0f * s);
+    DrawBlockRaw(spk, x + 38.0f * s, y + 22.0f * s, 2.5f * s, Col(240, 224, 196, 255), Color{0, 0, 0, 0}, 0.0f);
 
     // spoken line
     float ty = y + 68.0f * s;
     for (size_t i = 0; i < lines.size(); i++)
     {
-        DrawBodyOutlined(lines[i], x + 40.0f * s, ty, fs, Col(244, 238, 224, 255), Color{0, 0, 0, 235}, 1.6f * s, 1.0f);
+        DrawTextEx(GetFontDefault(), lines[i].c_str(), Vector2{x + 38.0f * s, ty}, fs, 1.0f, Col(238, 228, 210, 255));
         ty += lineH;
     }
 
@@ -5497,27 +5703,20 @@ static void DrawDialoguePanel()
         float cy = ty + 16.0f * s;
         for (int k = 0; k < 3; k++)
         {
-            Rectangle r = Rectangle{x + 40.0f * s, cy + (float)k * (choiceH + choiceGap), w - 80.0f * s, choiceH};
+            Rectangle r = Rectangle{x + 38.0f * s, cy + (float)k * (choiceH + choiceGap), w - 76.0f * s, choiceH};
             bool hover = InRect(r, m);
             bool held = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-            float wob = hover ? sinf(gTime * 54.0f + (float)k * 1.9f) * 2.0f * s : 0.0f;
-            DrawWoodPlank(Rectangle{r.x + wob, r.y, r.width, r.height}, 930u + (unsigned)k * 13u + (unsigned)gTalk.npc, s, hover, held, 1.0f);
-            // key number tab (hard square notch)
-            DrawRectangle((int)(r.x + 10.0f * s + wob), (int)(r.y + 8.0f * s), (int)(26.0f * s), (int)(26.0f * s), Color{20, 14, 11, 235});
+            DrawWoodPlank(r, 930u + (unsigned)k * 13u + (unsigned)gTalk.npc, s, hover, held, hover ? 1.08f : 0.95f);
             char num[4]; snprintf(num, sizeof(num), "%d", k + 1);
-            DrawBlockCentered(num, Rectangle{r.x + 10.0f * s + wob, r.y + 8.0f * s, 26.0f * s, 26.0f * s}, 2.35f * s, hover ? Col(255, 214, 128, 255) : ColBone, Color{0, 0, 0, 255}, 1.6f * s);
+            DrawBlockRaw(num, r.x + 18.0f * s, r.y + (r.height - 2.3f * s * 7.0f) * 0.5f, 2.3f * s, hover ? Col(246, 228, 200, 255) : Col(202, 178, 146, 255), Color{0, 0, 0, 0}, 0.0f);
             std::string label = TALK_CHOICES[k];
-            Rectangle ta = Rectangle{r.x + 42.0f * s + wob, r.y, r.width - 52.0f * s, r.height};
-            DrawBlockFit(label, ta, 2.85f * s, hover ? Col(255, 216, 132, 255) : ColBone, Color{15, 9, 7, 255}, 2.3f * s, 18.0f * s, Col(24, 12, 8, 190), 2.0f * s, 0.94f);
-            if (hover)
-            {
-                DrawRectangle((int)(r.x + 2.0f * s), (int)(r.y + 2.0f * s), (int)(4.0f * s), (int)(r.height - 4.0f * s), Col(255, 204, 110, 255));
-            }
+            Rectangle ta = Rectangle{r.x + 44.0f * s, r.y, r.width - 56.0f * s, r.height};
+            DrawBlockFit(label, ta, 2.85f * s, hover ? Col(246, 230, 204, 255) : Col(222, 204, 176, 255), Color{0, 0, 0, 0}, 0.0f, 12.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.94f);
         }
     }
     else
     {
-        DrawBlockRaw("[E] / CLICK TO CONTINUE", x + 40.0f * s, ty + 20.0f * s, 2.5f * s, Col(190, 226, 172, 255), Color{0, 0, 0, 255}, 2.0f * s);
+        DrawBlockRaw("[E] / CLICK TO CONTINUE", x + 38.0f * s, ty + 20.0f * s, 2.4f * s, Col(190, 214, 176, 255), Color{0, 0, 0, 0}, 0.0f);
     }
 
     // input (done after drawing so a click choice takes effect next frame cleanly)
@@ -5596,17 +5795,17 @@ static void DrawTitleScreen()
     // rusted metal location plate
     Rectangle plate = UR(58, 318, 602, 56);
     DrawMetalSign(plate, 501u, s, 0.96f);
-    DrawBlockFit("SONOMA COUNTY, CALIFORNIA  -  EST. 1967", plate, 2.55f * s, Col(236, 222, 192, 255), Color{10, 8, 7, 255}, 2.2f * s, 42.0f * s, Col(10, 7, 6, 200), 2.0f * s, 0.95f);
+    DrawBlockFit("SONOMA COUNTY, CALIFORNIA  -  EST. 1967", plate, 2.55f * s, Col(236, 222, 192, 255), Color{0, 0, 0, 0}, 0.0f, 42.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.95f);
 
-    // nailed wooden plank menu
+    // wooden plank menu
     DrawPlankButton(TitleStartRect(), "START FIELD TRIP", 601u, !gShowControls);
     DrawPlankButton(TitleControlsRect(), "HOW TO PLAY", 602u, !gShowControls);
     DrawPlankButton(TitleQuitRect(), "QUIT", 603u, !gShowControls);
 
-    // tagline scratched onto a narrow plank
+    // tagline on a narrow plank
     Rectangle tag = UR(58, 640, 510, 38);
     DrawWoodPlank(tag, 611u, s, false, false, 0.72f);
-    DrawBlockFit("A FIELD TRIP YOU WILL NOT FORGET", tag, 2.05f * s, Col(214, 190, 154, 235), Color{12, 8, 6, 255}, 1.8f * s, 28.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.92f);
+    DrawBlockFit("A FIELD TRIP YOU WILL NOT FORGET", tag, 2.05f * s, Col(214, 196, 168, 235), Color{0, 0, 0, 0}, 0.0f, 28.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.92f);
 
     // runtime fallback status
     int fallbackCount = 0;
@@ -5617,10 +5816,10 @@ static void DrawTitleScreen()
         snprintf(fb, sizeof(fb), "SPRITES: %d MISSING FRAMES", fallbackCount);
         float px = 1.95f * s;
         float w = BlockWidth(fb, px);
-        DrawBlockRaw(fb, gW - w - 22.0f * s, gH - 34.0f * s, px, Col(226, 208, 178, 210), Color{0, 0, 0, 235}, 2.0f * s);
+        DrawBlockRaw(fb, gW - w - 22.0f * s, gH - 34.0f * s, px, Col(226, 208, 178, 210), Color{0, 0, 0, 120}, 1.4f * s);
     }
     // small controls hint bottom-right
-    DrawBlockRight("CLICK A PLANK  /  ENTER", gW - 22.0f * s, gH - 62.0f * s, 1.9f * s, Col(210, 190, 160, 190), Color{0, 0, 0, 230}, 2.0f * s);
+    DrawBlockRight("CLICK A PLANK  /  ENTER", gW - 22.0f * s, gH - 62.0f * s, 1.9f * s, Col(214, 198, 170, 210), Color{0, 0, 0, 170}, 1.2f * s);
 
     if (gShowControls)
     {
@@ -5629,23 +5828,22 @@ static void DrawTitleScreen()
         Rectangle panel = UR(150, 74, 980, 596);
         DrawWoodPlank(panel, 733u, s, false, false, 0.86f);
         DrawMetalSign(Rectangle{panel.x + 20.0f * s, panel.y + 16.0f * s, panel.width - 40.0f * s, 58.0f * s}, 734u, s, 0.92f);
-        DrawBlockFit("HOW TO PLAY", Rectangle{panel.x + 20.0f * s, panel.y + 16.0f * s, panel.width - 40.0f * s, 58.0f * s}, 4.2f * s, ColBone, Color{10, 8, 7, 255}, 2.6f * s, 40.0f * s, Col(24, 10, 8, 200), 2.0f * s, 0.95f);
-        DrawRectangleRec(Rectangle{panel.x + 28.0f * s, panel.y + 82.0f * s, panel.width - 56.0f * s, panel.height - 150.0f * s}, Color{14, 12, 11, 226});
-        DrawRectangleLinesEx(Rectangle{panel.x + 28.0f * s, panel.y + 82.0f * s, panel.width - 56.0f * s, panel.height - 150.0f * s}, 2.0f * s, Color{52, 38, 28, 255});
+        DrawBlockFit("HOW TO PLAY", Rectangle{panel.x + 20.0f * s, panel.y + 16.0f * s, panel.width - 40.0f * s, 58.0f * s}, 4.2f * s, Col(236, 220, 192, 255), Color{0, 0, 0, 0}, 0.0f, 40.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.95f);
+        DrawRectangleRec(Rectangle{panel.x + 28.0f * s, panel.y + 82.0f * s, panel.width - 56.0f * s, panel.height - 150.0f * s}, Color{22, 17, 13, 226});
 
         float tx = panel.x + 52.0f * s, ty = panel.y + 98.0f * s;
         float body = 19.0f * s, lh = 23.0f * s, innerW = panel.width - 104.0f * s;
         auto section = [&](const char *head, const char *bodyText)
         {
-            DrawBlockRaw(head, tx, ty, 2.7f * s, Col(255, 204, 112, 255), Color{0, 0, 0, 255}, 2.0f * s);
+            DrawBlockRaw(head, tx, ty, 2.7f * s, Col(232, 216, 188, 255), Color{0, 0, 0, 0}, 0.0f);
             ty += 30.0f * s;
-            ty += DrawWrappedLeft(bodyText, tx, ty, body, innerW, lh, Col(238, 230, 214, 255), 1.0f);
+            ty += DrawWrappedLeft(bodyText, tx, ty, body, innerW, lh, Col(234, 224, 204, 255), 1.0f);
             ty += 12.0f * s;
         };
-        section("ACT I  -  BUS RIDE + FARM TOUR", "WASD walk or shuffle along the bus aisle. ARROW KEYS look around. Walk up to a classmate or Mr. Barnaby and press E to talk. Press 1, 2 or 3 (or click a plank) to choose a reply. When the bus stops, press ENTER to get off.");
-        section("ACT II  -  LOCKDOWN", "Everyone follows Mr. Barnaby past the vineyard and farmhouse. At the barn door, press E to go inside. Addie seals the blast doors and turns hostile in real time - your classmates panic and run for their lives.");
-        section("ACT III  -  DEADLY REVENGE", "MOUSE looks. WASD moves. SHIFT sprints. LEFT CLICK swings the heavy steel pipe. Smash all 3 glowing lock generators to drop Addie's shield, then land 3 direct hits on Addie. Sawblades and hooks slice classmates in half and kill you in one hit.");
-        section("TIPS", "Keep moving. Listen for the charge wind-up. Use the radar in the bottom-left corner: green squares are lock generators, red is Addie.");
+        section("ACT I  -  BUS RIDE + FARM TOUR", "MOUSE looks. WASD walks. Walk up to a classmate or Mr. Barnaby and press E to talk. Press 1, 2 or 3 to choose a reply. When the bus stops, walk out the front door with everyone. Stay on the bus and Mr. Barnaby drags you out.");
+        section("ACT II  -  LOCKDOWN", "Everyone follows Mr. Barnaby to the barn. Walk into the barn door to go inside. Lag behind and Mr. Barnaby chases you and puts you in himself. Inside, Addie locks the doors and your classmates panic in real time.");
+        section("ACT III  -  DEADLY REVENGE", "MOUSE looks. WASD moves. SHIFT sprints. LEFT CLICK swings the pipe. Smash all 3 glowing lock generators to drop Addie's shield, then hit Addie 3 times. Saws and hooks slice classmates in half and kill you in one hit.");
+        section("TIPS", "Keep moving. Listen for the charge wind-up. Radar: green squares are generators, red is Addie.");
         DrawPlankButton(ControlsCloseRect(), "CLOSE", 735u, true);
     }
 }
@@ -5797,22 +5995,23 @@ static void UpdateSetupInput()
 static void DrawPlankInput(Rectangle r, const std::string &label, const std::string &value, bool focused, unsigned seed)
 {
     float s = gUiS;
-    DrawWoodPlank(r, seed, s, focused, false, 1.0f);
+    DrawWoodPlank(r, seed, s, focused, false, focused ? 1.06f : 0.96f);
     DrawBlockFit(label, Rectangle{r.x + 18.0f * s, r.y + 6.0f * s, r.width - 36.0f * s, 20.0f * s}, 1.95f * s,
-                 focused ? Col(255, 210, 126, 255) : Col(224, 194, 142, 255), Color{14, 9, 7, 255}, 1.8f * s, 4.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.92f);
+                 focused ? Col(240, 224, 198, 255) : Col(204, 184, 154, 255), Color{0, 0, 0, 0}, 0.0f, 4.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.92f);
     Rectangle in = Rectangle{r.x + 14.0f * s, r.y + 28.0f * s, r.width - 28.0f * s, r.height - 39.0f * s};
-    DrawRectangleRec(in, Col(15, 13, 12, 238));
-    DrawRectangleLinesEx(in, 2.0f * s, Color{8, 7, 6, 255});
-    DrawRectangleRec(Rectangle{in.x + 2.0f * s, in.y + 2.0f * s, in.width - 4.0f * s, 2.0f * s}, focused ? Col(255, 204, 108, 225) : Col(94, 80, 62, 150));
+    DrawRectangleRec(in, Col(30, 23, 17, 225));
+    // subtle grain lines inside the writing area, no border
+    DrawRectangleRec(Rectangle{in.x + 4.0f * s, in.y + in.height * 0.42f, in.width - 8.0f * s, 1.0f * s}, Color{96, 74, 52, 55});
+    DrawRectangleRec(Rectangle{in.x + 4.0f * s, in.y + in.height * 0.78f, in.width - 8.0f * s, 1.0f * s}, Color{96, 74, 52, 45});
     float fs = 22.0f * s;
     float ty = in.y + (in.height - fs * 1.20f) * 0.5f - 1.0f * s;
-    Color tc = value.empty() ? Col(118, 108, 96, 255) : Col(242, 234, 214, 255);
+    Color tc = value.empty() ? Col(160, 142, 120, 255) : Col(238, 228, 208, 255);
     std::string shown = value.empty() ? "(type a name)" : value;
     DrawTextEx(GetFontDefault(), shown.c_str(), Vector2{in.x + 12.0f * s, ty}, fs, 1.0f, tc);
     if (focused && fmodf(gTime, 0.86f) < 0.56f)
     {
         float cw = value.empty() ? 0.0f : BodyWidth(value, fs, 1.0f);
-        DrawRectangle((int)(in.x + 12.0f * s + cw + 1.0f * s), (int)(in.y + 6.0f * s), (int)fmaxf(2.0f, 3.0f * s), (int)(in.height - 12.0f * s), Col(255, 214, 128, 255));
+        DrawRectangle((int)(in.x + 12.0f * s + cw + 1.0f * s), (int)(in.y + 6.0f * s), (int)fmaxf(2.0f, 3.0f * s), (int)(in.height - 12.0f * s), Col(228, 212, 184, 255));
     }
 }
 
@@ -5836,32 +6035,28 @@ static void DrawSetupScreen()
     // header sign
     Rectangle head = UR(52, 14, 620, 58);
     DrawMetalSign(head, 701u, s, 0.96f);
-    DrawBlockFit("FIELD TRIP PERMISSION SLIP", head, 3.5f * s, COL_BONE, Color{10, 8, 7, 255}, 2.5f * s, 40.0f * s, Col(24, 10, 8, 205), 2.0f * s, 0.94f);
-    DrawBlockRight("ADDIE'S SLAUGHTERHOUSE", gW - 28.0f * s, 24.0f * s, 2.55f * s, Col(242, 214, 178, 245), Color{0, 0, 0, 240}, 2.8f * s, Col(32, 8, 6, 200), 2.0f * s);
-    DrawBlockRight("BUS 14  /  SONOMA COUNTY UNIFIED", gW - 28.0f * s, 52.0f * s, 1.8f * s, Col(214, 190, 158, 220), Color{0, 0, 0, 235}, 2.0f * s);
+    DrawBlockFit("FIELD TRIP PERMISSION SLIP", head, 3.5f * s, Col(236, 220, 192, 255), Color{0, 0, 0, 0}, 0.0f, 40.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.94f);
+    DrawBlockRight("ADDIE'S SLAUGHTERHOUSE", gW - 28.0f * s, 24.0f * s, 2.55f * s, Col(242, 214, 178, 245), Color{0, 0, 0, 150}, 1.4f * s);
+    DrawBlockRight("BUS 14  /  SONOMA COUNTY UNIFIED", gW - 28.0f * s, 52.0f * s, 1.8f * s, Col(214, 190, 158, 220), Color{0, 0, 0, 140}, 1.2f * s);
 
     // left column: name, gender, best friend, roster
     DrawPlankInput(SetupNameRect(), FIELD_LABELS[0], gFields[0], gFocusField == 0, 801u);
-    DrawBlockRaw("I AM:", gUiX + 64.0f * s, gUiY + 166.0f * s, 2.6f * s, ColBone, Color{0, 0, 0, 240}, 2.6f * s, Col(28, 8, 6, 190), 2.0f * s);
+    DrawBlockRaw("I AM:", gUiX + 64.0f * s, gUiY + 166.0f * s, 2.6f * s, Col(236, 222, 198, 255), Color{0, 0, 0, 150}, 1.4f * s);
     for (int k = 0; k < 3; k++)
     {
         Rectangle gr = SetupGenderRect(k);
-        DrawPlankButton(gr, GENDER_LABELS[k], 810u + (unsigned)k, true, gGender == k ? 1.22f : 0.88f);
+        DrawPlankButton(gr, GENDER_LABELS[k], 810u + (unsigned)k, true, gGender == k ? 1.08f : 0.90f);
         if (gGender == k)
-        {
-            DrawRectangleLinesEx(Rectangle{gr.x + 5.0f * s, gr.y + 5.0f * s, gr.width - 10.0f * s, gr.height - 10.0f * s}, 3.0f * s, Col(255, 206, 112, 235));
-            DrawRectangle((int)(gr.x + 15.0f * s), (int)(gr.y + 15.0f * s), (int)(8.0f * s), (int)(8.0f * s), Col(255, 206, 112, 255));
-        }
+            DrawRectangle((int)(gr.x + 18.0f * s), (int)(gr.y + gr.height - 8.0f * s), (int)(34.0f * s), (int)(2.0f * s), Col(230, 210, 178, 165));
     }
     DrawPlankInput(SetupBestRect(), FIELD_LABELS[1], gFields[1], gFocusField == 1, 802u);
 
     // roster preview board
     Rectangle rb = SetupRosterRect();
     DrawMetalSign(rb, 821u, s, 0.88f);
-    DrawBlockRaw("CLASS ROSTER", rb.x + 22.0f * s, rb.y + 12.0f * s, 2.15f * s, Col(255, 206, 118, 255), Color{0, 0, 0, 255}, 2.0f * s);
-    DrawBlockRight("8 STUDENTS + MR. BARNABY", rb.x + rb.width - 22.0f * s, rb.y + 14.0f * s, 1.72f * s, Col(224, 212, 188, 230), Color{0, 0, 0, 235}, 1.8f * s);
-    DrawRectangleRec(Rectangle{rb.x + 18.0f * s, rb.y + 36.0f * s, rb.width - 36.0f * s, rb.height - 50.0f * s}, Color{15, 13, 12, 212});
-    DrawRectangleLinesEx(Rectangle{rb.x + 18.0f * s, rb.y + 36.0f * s, rb.width - 36.0f * s, rb.height - 50.0f * s}, 2.0f * s, Color{44, 32, 24, 255});
+    DrawBlockRaw("CLASS ROSTER", rb.x + 22.0f * s, rb.y + 12.0f * s, 2.15f * s, Col(236, 220, 192, 255), Color{0, 0, 0, 0}, 0.0f);
+    DrawBlockRight("8 STUDENTS + MR. BARNABY", rb.x + rb.width - 22.0f * s, rb.y + 14.0f * s, 1.72f * s, Col(224, 208, 184, 230), Color{0, 0, 0, 0}, 0.0f);
+    DrawRectangleRec(Rectangle{rb.x + 18.0f * s, rb.y + 36.0f * s, rb.width - 36.0f * s, rb.height - 50.0f * s}, Color{26, 20, 15, 210});
     float nfs = 17.0f * s, nlh = 22.0f * s;
     for (int c = 0; c < 2; c++)
     {
@@ -5874,14 +6069,14 @@ static void DrawSetupScreen()
             snprintf(line, sizeof(line), "%d. %s%s", idx - 1, nm.c_str(), idx == 2 ? "  [BEST]" : "");
             float lx = rb.x + 30.0f * s + (float)c * (rb.width * 0.5f - 10.0f * s);
             float ly = rb.y + 43.0f * s + (float)r * nlh;
-            DrawBodyOutlined(line, lx, ly, nfs, autoFill ? Col(162, 152, 136, 255) : (idx == 2 ? Col(255, 212, 126, 255) : Col(238, 230, 214, 255)), Color{0, 0, 0, 225}, 1.2f * s, 0.8f);
+            DrawTextEx(GetFontDefault(), line, Vector2{lx, ly}, nfs, 0.8f, autoFill ? Col(156, 144, 124, 255) : (idx == 2 ? Col(238, 220, 188, 255) : Col(224, 210, 186, 255)));
         }
     }
 
-    // start and back nails
-    DrawPlankButton(SetupStartRect(), "START FIELD TRIP", 831u, true, 1.08f);
-    DrawPlankButton(SetupBackRect(), "BACK TO TITLE", 832u, true, 0.86f);
-    DrawBodyOutlined("CLICK A BOARD TO TYPE  /  TAB NEXT FIELD  /  ENTER START", 64.0f * s + gUiX, 672.0f * s + gUiY, 15.5f * s, Col(224, 208, 182, 240), Color{0, 0, 0, 220}, 1.3f * s, 0.9f);
+    // start and back
+    DrawPlankButton(SetupStartRect(), "START FIELD TRIP", 831u, true, 1.04f);
+    DrawPlankButton(SetupBackRect(), "BACK TO TITLE", 832u, true, 0.88f);
+    DrawBodyOutlined("CLICK A BOARD TO TYPE  /  TAB NEXT FIELD  /  ENTER START", 64.0f * s + gUiX, 672.0f * s + gUiY, 15.5f * s, Col(224, 208, 182, 240), Color{0, 0, 0, 170}, 1.1f * s, 0.9f);
 
     // right column: optional friends
     DrawSignHeader(UR(650, 82, 566, 58), "OPTIONAL FRIENDS - UP TO THREE", 841u, 2.7f * s);
@@ -5891,7 +6086,7 @@ static void DrawSetupScreen()
     Rectangle info = SetupInfoRect();
     DrawMetalSign(info, 851u, s, 0.82f);
     DrawRectangleRec(Rectangle{info.x + 18.0f * s, info.y + 16.0f * s, info.width - 36.0f * s, info.height - 32.0f * s}, Color{14, 12, 11, 195});
-    DrawBlockRaw("HOW THE TRIP WORKS", info.x + 30.0f * s, info.y + 8.0f * s, 1.9f * s, Col(255, 206, 118, 255), Color{0, 0, 0, 255}, 1.8f * s);
+    DrawBlockRaw("HOW THE TRIP WORKS", info.x + 30.0f * s, info.y + 8.0f * s, 1.9f * s, Col(236, 220, 192, 255), Color{0, 0, 0, 0}, 0.0f);
     DrawWrappedLeft("Empty friend seats get randomized names from the class roster. Every classmate has a personality (curious, scared, class-clown, oblivious) and remembers how you talk to them. Bond with them before the tour reaches the barn.", info.x + 30.0f * s, info.y + 34.0f * s, 15.5f * s, info.width - 60.0f * s, 19.0f * s, Col(234, 224, 204, 255), 0.8f);
 
     Rectangle st = SetupStatusRect();
@@ -5901,7 +6096,7 @@ static void DrawSetupScreen()
     for (int i = 0; i < 10; i++) if (gChars[i].hasRaw) loaded++;
     char sb[80];
     snprintf(sb, sizeof(sb), "SPRITE FILES: %d LOADED  /  %d MISSING FRAMES", loaded, 10 - loaded);
-    DrawBlockRaw(sb, st.x + 30.0f * s, st.y + 9.0f * s, 1.65f * s, Col(255, 206, 118, 255), Color{0, 0, 0, 255}, 1.7f * s);
+    DrawBlockRaw(sb, st.x + 30.0f * s, st.y + 9.0f * s, 1.65f * s, Col(236, 220, 192, 255), Color{0, 0, 0, 0}, 0.0f);
     DrawWrappedLeft("assets/addie.png, teacher.png, phone_kid.png and classmate1..7.png load at startup. If a file is missing, only a white-bordered transparent frame with MISSING: assets/filename.png is shown.", st.x + 30.0f * s, st.y + 31.0f * s, 14.5f * s, st.width - 60.0f * s, 18.0f * s, Col(224, 214, 194, 255), 0.8f);
 }
 
@@ -5984,11 +6179,11 @@ static void DrawWinScreen()
         DrawRectangle((int)(cx - 280.0f * s), (int)(gUiY + 308.0f * s), (int)(560.0f * s), (int)(5.0f * s), Col(118, 82, 52, 235));
         DrawRectangle((int)(cx - 280.0f * s), (int)(gUiY + 308.0f * s), (int)(90.0f * s), (int)(5.0f * s), Col(196, 152, 92, 235));
         char line1[96], line2[96];
-        snprintf(line1, sizeof(line1), "FRIENDS AVENGEED: %d / 8", 8 - FriendsAliveCount());
+        snprintf(line1, sizeof(line1), "FRIENDS AVENGED: %d / 8", 8 - FriendsAliveCount());
         snprintf(line2, sizeof(line2), "FRIENDSHIP BOND: %d", gBond);
         DrawBlockRaw(line1, cx - BlockWidth(line1, 3.0f * s) * 0.5f, gUiY + 326.0f * s, 3.0f * s, Col(236, 224, 200, 255), Color{8, 6, 5, 255}, 2.8f * s);
         DrawBlockRaw(line2, cx - BlockWidth(line2, 3.0f * s) * 0.5f, gUiY + 360.0f * s, 3.0f * s, Col(236, 224, 200, 255), Color{8, 6, 5, 255}, 2.8f * s);
-        DrawBlockRaw("MR. BARNABY WAS NEVER FOUND.", cx - BlockWidth("MR. BARNABY WAS NEVER FOUND.", 2.55f * s) * 0.5f, gUiY + 398.0f * s, 2.55f * s, Col(255, 120, 92, 245), Color{8, 6, 5, 255}, 2.5f * s);
+        DrawBlockRaw("MR. BARNABY IS STILL MISSING.", cx - BlockWidth("MR. BARNABY IS STILL MISSING.", 2.55f * s) * 0.5f, gUiY + 398.0f * s, 2.55f * s, Col(232, 158, 132, 235), Color{8, 6, 5, 255}, 2.2f * s);
         DrawBlockRaw("THE SCHOOL BUS LEAVES SONOMA COUNTY ALONE.", cx - BlockWidth("THE SCHOOL BUS LEAVES SONOMA COUNTY ALONE.", 2.1f * s) * 0.5f, gUiY + 440.0f * s, 2.1f * s, Col(206, 184, 160, 225), Color{8, 6, 5, 255}, 2.2f * s);
     }
     if (t > 0.9f)
