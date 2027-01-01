@@ -539,7 +539,7 @@ static void DrawNail(Vector2 p, float s, Color rust = COL_RUST)
 
 // Plain wooden board: a soft brown slab with low-contrast horizontal grain lines.
 // No outlines, no nails, no drop shadow.
-static void DrawWoodPlank(Rectangle r, unsigned seed, float s, bool hover, bool pressed, float tint = 1.0f)
+static void DrawWoodPlank(Rectangle r, unsigned seed, float s, bool hover, bool pressed, float tint = 1.0f, float grainLight = 0.0f)
 {
     float dx = pressed ? 1.5f * s : 0.0f;
     float dy = pressed ? 2.0f * s : 0.0f;
@@ -548,6 +548,8 @@ static void DrawWoodPlank(Rectangle r, unsigned seed, float s, bool hover, bool 
     Color base = ColScale(Color{84, 57, 37, 255}, tint * hoverMul);
     Color darkLine = ColScale(base, 0.70f);
     Color lightLine = ColScale(base, 1.16f);
+    float gl = Clamp01(grainLight);
+    Color paleLine = ColMix(base, Color{208, 166, 120, 255}, 0.62f * gl);
     uint32_t st = seed * 7919u + 17u;
     auto rr = [&]() -> float { st ^= st << 13; st ^= st >> 17; st ^= st << 5; return (float)(st & 0xFFFF) / 65535.0f; };
 
@@ -567,23 +569,42 @@ static void DrawWoodPlank(Rectangle r, unsigned seed, float s, bool hover, bool 
         float lw = fminf(b.width - (lx - b.x) - 5.0f * s, b.width * (0.35f + rr() * 0.52f));
         if (lw < 8.0f * s) lw = fmaxf(4.0f * s, b.width - 10.0f * s);
         bool dark = rr() < 0.58f;
-        Color gc = dark ? Color{darkLine.r, darkLine.g, darkLine.b, 105} : Color{lightLine.r, lightLine.g, lightLine.b, 58};
+        Color gc;
+        if (gl > 0.0f)
+        {
+            Color lifted = ColMix(dark ? darkLine : lightLine, paleLine, 0.88f);
+            gc = Color{lifted.r, lifted.g, lifted.b, (unsigned char)(dark ? 150 : 128)};
+        }
+        else
+        {
+            gc = dark ? Color{darkLine.r, darkLine.g, darkLine.b, 105} : Color{lightLine.r, lightLine.g, lightLine.b, 58};
+        }
         DrawRectangleRec(Rectangle{lx, ly, lw, (1.0f + rr() * 1.1f) * s}, gc);
         if (rr() < 0.55f)
         {
             float sx = b.x + 6.0f * s + rr() * fmaxf(1.0f, b.width - 14.0f * s) * 0.5f;
             float sw = b.width * (0.12f + rr() * 0.22f);
             if (sx + sw > b.x + b.width - 5.0f * s) sw = b.x + b.width - 5.0f * s - sx;
-            Color sc = dark ? Color{lightLine.r, lightLine.g, lightLine.b, 44} : Color{darkLine.r, darkLine.g, darkLine.b, 66};
+            Color sc;
+            if (gl > 0.0f)
+            {
+                Color lifted = ColMix(lightLine, paleLine, 0.72f);
+                sc = Color{lifted.r, lifted.g, lifted.b, (unsigned char)(dark ? 96 : 112)};
+            }
+            else
+            {
+                sc = dark ? Color{lightLine.r, lightLine.g, lightLine.b, 44} : Color{darkLine.r, darkLine.g, darkLine.b, 66};
+            }
             DrawRectangleRec(Rectangle{sx, ly + 2.0f * s, sw, 1.0f * s}, sc);
         }
     }
     // one or two low-contrast board seams
     int seams = b.width > 520.0f * s ? 2 : 1;
+    Color seamCol = (gl > 0.0f) ? Color{paleLine.r, paleLine.g, paleLine.b, 64} : Color{darkLine.r, darkLine.g, darkLine.b, 46};
     for (int i = 1; i <= seams; i++)
     {
         float sx = b.x + b.width * (float)i / (float)(seams + 1) + (rr() - 0.5f) * 18.0f * s;
-        DrawRectangleRec(Rectangle{sx, b.y + 3.0f * s, 1.2f * s, b.height - 6.0f * s}, Color{darkLine.r, darkLine.g, darkLine.b, 46});
+        DrawRectangleRec(Rectangle{sx, b.y + 3.0f * s, 1.2f * s, b.height - 6.0f * s}, seamCol);
     }
 }
 
@@ -600,7 +621,7 @@ static bool DrawPlankButton(Rectangle r, const std::string &label, unsigned seed
     bool hover = enabled && InRect(r, m);
     bool held = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     if (metal) DrawMetalSign(r, seed, gUiS, enabled ? tint : 0.62f);
-    else DrawWoodPlank(r, seed, gUiS, hover, held, enabled ? tint : 0.62f);
+    else DrawWoodPlank(r, seed, gUiS, hover, held, enabled ? tint : 0.62f, 1.0f);
     Color fill = !enabled ? Col(166, 150, 128, 235) : (hover ? Col(248, 232, 206, 255) : Col(226, 208, 180, 255));
     DrawBlockFit(UpperStr(label), r, 4.1f * gUiS, fill, Color{0, 0, 0, 0}, 0.0f, 26.0f * gUiS, Color{0, 0, 0, 0}, 0.0f, 0.92f);
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
@@ -2447,8 +2468,8 @@ struct Character
 };
 
 static Character gChars[10]; // 0 Addie, 1 Mr. Barnaby, 2..9 classmates 1..8
-static std::string gFields[5] = {"Jesse", "Sam", "", "", ""}; // name, best friend, optional friends 2..4
-static int gGender = 0; // 0 male, 1 female, 2 other
+static std::string gFields[5] = {"", "", "", "", ""}; // name, best friend, optional friends 2..4
+static int gGender = -1; // -1 unselected, 0 male, 1 female, 2 other
 static const char *GENDER_LABELS[3] = {"MALE", "FEMALE", "OTHER"};
 
 struct PlayerProfile
@@ -2459,7 +2480,7 @@ struct PlayerProfile
     const char *obj;
     const char *poss;
 };
-static PlayerProfile gProfile = {"Jesse", "Sam", "he", "him", "his"};
+static PlayerProfile gProfile = {"", "", "they", "them", "their"};
 static int gBond = 0;
 
 static std::string TrimStr(const std::string &s)
@@ -2556,7 +2577,7 @@ static void InitCharacters()
         {"assets/classmate5.png", "ELI", P_SCARED, Col(98, 146, 112, 255)},
         {"assets/classmate6.png", "JUNE", P_CURIOUS, Col(132, 112, 184, 255)},
         {"assets/classmate7.png", "OTIS", P_CLOWN, Col(188, 120, 72, 255)},
-        {"assets/phone_kid.png", "DEVON", P_OBLIVIOUS, Col(86, 154, 156, 255)},
+        {"assets/phone_kid.png", "Jerbadyuh", P_OBLIVIOUS, Col(86, 154, 156, 255)},
     };
     for (int i = 0; i < 10; i++)
     {
@@ -3137,6 +3158,8 @@ static void BeginSetup()
 {
     gState = ST_SETUP;
     gStateTime = 0.0f;
+    for (int i = 0; i < 5; i++) gFields[i].clear();
+    gGender = -1;
     gFocusField = -1;
     gTalk.active = false;
     EnableCursor();
@@ -3251,7 +3274,7 @@ static void InitBusRide()
     gSynth.Kick();
     gSynth.SfxBusHorn();
     // Start directly on the bus with ridiculous dialogue - no inner monologue.
-    SayNow("{friend}: Yo, {name}. If Mr. Barnaby makes us write an essay about dirt, I'm faking my own kidnapping.", 4.0f);
+    SayNow("{friend}: {name}, if Mr. Barnaby makes us write an essay about dirt, I'm faking my own kidnapping.", 4.0f);
     Say("MR. BARNABY: Fifty miles to Addie's farm, class! Best field trip in Sonoma County! The permission slip was NOTARIZED!", 3.8f);
     Say("{n9}: Bro, why is my phone already on one bar? This bus is giving me Ohio vibes.", 3.2f);
     Say("ADDIE: ...Don't sit near the window, {name}. The glass is hungry.", 3.2f);
@@ -3388,7 +3411,7 @@ static void UpdateBusIncident(float dt)
         {
             gBusTeacherLocal = target;
             gBusIncStage = 4;
-            SayNow("{friend}: HE JUST THREW {n9} OUT THE WINDOW! For real! That was NOT in the permission slip!", 3.2f);
+            SayNow("{friend}: Oh wow, Mr. Barnaby just threw {n9} out the door.", 3.4f);
             Say("MR. BARNABY: Eyes front, class! Fresh air builds character! We're almost at the farm!", 2.8f);
         }
         else
@@ -4949,6 +4972,7 @@ static void UpdateCameraAndEnv(float dt)
 
     // environment
     Vector3 fog1 = V3(0.52f, 0.35f, 0.31f), fog2 = V3(0.125f, 0.018f, 0.017f), fog3 = V3(0.35f, 0.15f, 0.14f);
+    Vector3 fogMist = V3(0.61f, 0.60f, 0.58f);
     gEnv.fog = fog1;
     gEnv.sunDir = VNorm(V3(-0.42f, 0.74f, 0.38f));
     gEnv.sunColor = V3(0.92f, 0.65f, 0.48f);
@@ -4957,10 +4981,13 @@ static void UpdateCameraAndEnv(float dt)
     gEnv.wetness = 0.48f;
     gEnv.beaconPower = 0.12f;
     gEnv.beaconColor = V3(1.0f, 0.15f, 0.09f);
-    if (gState == ST_TITLE || gState == ST_SETUP)
+    if (gState == ST_TITLE || gState == ST_SETUP || gState == ST_BUS || gState == ST_TOUR)
     {
-        gEnv.fog = fog3; gEnv.fogDensity = 0.0185f; gEnv.wetness = 0.72f; gEnv.beaconPower = 0.22f;
-        gEnv.sunColor = V3(0.82f, 0.50f, 0.42f); gEnv.ambient = V3(0.34f, 0.27f, 0.26f);
+        // Thick grey mist outdoors and on the bus, before anyone enters the farmhouse.
+        gEnv.fog = fogMist; gEnv.fogDensity = (gState == ST_BUS) ? 0.034f : 0.040f;
+        gEnv.wetness = 0.72f; gEnv.beaconPower = 0.22f;
+        gEnv.sunColor = V3(0.74f, 0.70f, 0.65f); gEnv.ambient = V3(0.40f, 0.39f, 0.37f);
+        gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
     }
     else if (gState == ST_LOCKDOWN || gState == ST_ARENA || gState == ST_DEATH)
     {
@@ -5910,8 +5937,22 @@ static Rectangle SetupFieldV(int i)
     return SetupOptV(i - 2);
 }
 
+static bool SetupReady()
+{
+    return !TrimStr(gFields[0]).empty() && gGender >= 0 && gGender <= 2 && !TrimStr(gFields[1]).empty();
+}
+
 static void StartTripFromSetup()
 {
+    if (!SetupReady())
+    {
+        if (TrimStr(gFields[0]).empty()) gFocusField = 0;
+        else if (TrimStr(gFields[1]).empty()) gFocusField = 1;
+        else gFocusField = -1;
+        gSynth.Kick();
+        gSynth.SfxBlip(1);
+        return;
+    }
     ApplyRoster();
     gFocusField = -1;
     gSynth.Kick();
@@ -6074,9 +6115,20 @@ static void DrawSetupScreen()
     }
 
     // start and back
-    DrawPlankButton(SetupStartRect(), "START FIELD TRIP", 831u, true, 1.04f);
+    bool ready = SetupReady();
+    DrawPlankButton(SetupStartRect(), "START FIELD TRIP", 831u, ready, ready ? 1.04f : 0.72f);
     DrawPlankButton(SetupBackRect(), "BACK TO TITLE", 832u, true, 0.88f);
-    DrawBodyOutlined("CLICK A BOARD TO TYPE  /  TAB NEXT FIELD  /  ENTER START", 64.0f * s + gUiX, 672.0f * s + gUiY, 15.5f * s, Col(224, 208, 182, 240), Color{0, 0, 0, 170}, 1.1f * s, 0.9f);
+    if (ready)
+    {
+        DrawBodyOutlined("CLICK A BOARD TO TYPE  /  TAB NEXT FIELD  /  ENTER START", 64.0f * s + gUiX, 672.0f * s + gUiY, 15.5f * s, Col(224, 208, 182, 240), Color{0, 0, 0, 170}, 1.1f * s, 0.9f);
+    }
+    else
+    {
+        const char *need = "TYPE YOUR NAME TO START";
+        if (!TrimStr(gFields[0]).empty() && gGender < 0) need = "PICK I AM: MALE, FEMALE OR OTHER TO START";
+        else if (!TrimStr(gFields[0]).empty() && TrimStr(gFields[1]).empty()) need = "TYPE YOUR BEST FRIEND'S NAME TO START";
+        DrawBodyOutlined(need, 64.0f * s + gUiX, 672.0f * s + gUiY, 15.5f * s, Col(244, 204, 138, 248), Color{0, 0, 0, 190}, 1.1f * s, 0.9f);
+    }
 
     // right column: optional friends
     DrawSignHeader(UR(650, 82, 566, 58), "OPTIONAL FRIENDS - UP TO THREE", 841u, 2.7f * s);
