@@ -3267,7 +3267,7 @@ static void BeginSetup()
 
 // ---- ACT I: BUS RIDE ----
 static const float BUS_START_X = -72.0f;
-static const float BUS_SPEED = 4.7f;
+static const float BUS_SPEED = 3.3f; // long enough for the phone-kid scene to play out before arrival
 // idx: 0 Addie, 1 Mr. Barnaby, 2 best friend, 3-5 optional friends, 6-8 auto classmates, 9 phone kid
 static const int BUS_CHAR_ROW[10] = {7, 8, 3, 2, 4, 4, 5, 5, 6, 2};
 static const int BUS_CHAR_SIDE[10] = {1, -1, 1, -1, 1, -1, 1, -1, 1, 1};
@@ -3463,10 +3463,10 @@ static void InitBusRide()
     gSynth.Kick();
     gSynth.SfxBusHorn();
     // Start directly on the bus with ridiculous dialogue - no inner monologue.
-    SayNow("{friend}: {name}, if Mr. Barnaby makes us write an essay about dirt, I'm faking my own kidnapping.", 4.0f);
-    Say("MR. BARNABY: Fifty miles to Addie's farm, class! Best field trip in Sonoma County! The permission slip was NOTARIZED!", 3.8f);
-    Say("{n9}: Bro, why is my phone already on one bar? This bus is giving me Ohio vibes.", 3.2f);
-    Say("ADDIE: ...Don't sit near the window, {name}. The glass is hungry.", 3.2f);
+    SayNow("{friend}: {name}, if Mr. Barnaby makes us write an essay about dirt, I'm faking my own kidnapping.", 2.8f);
+    Say("MR. BARNABY: Fifty miles to Addie's farm, class! Best field trip in Sonoma County! The permission slip was NOTARIZED!", 3.0f);
+    Say("{n9}: Bro, why is my phone already on one bar? This bus is giving me Ohio vibes.", 2.6f);
+    Say("ADDIE: ...Don't sit near the window, {name}. The glass is hungry.", 2.4f);
 }
 
 static Vector3 BusSeatWorld(int idx)
@@ -3533,13 +3533,14 @@ static void UpdateBusIncident(float dt)
     const float standZ = 0.08f;
     if (gBusIncStage == 0)
     {
-        if (gBusT >= 4.2f)
+        // Let the whole opening conversation play out first, including the phone kid's line.
+        if (gBusT >= 4.2f && gSubQueue.empty())
         {
             gBusIncStage = 1;
             gBusIncTimer = 0.0f;
             gBusTeacherLocal = V3(BUS_ROWS[8], 1.92f, -0.78f);
             gSynth.SfxTalkBlip(1);
-            SayNow("MR. BARNABY: Phone away, {n9}! Whip out that device again and I'll give you a wedgie with my TEACHER OF THE YEAR hands!", 3.4f);
+            SayNow("MR. BARNABY: Phone away, {n9}! Whip out that device again and I'll give you a wedgie with my TEACHER OF THE YEAR hands!", 3.0f);
         }
         return;
     }
@@ -3552,11 +3553,15 @@ static void UpdateBusIncident(float dt)
         if (d <= step)
         {
             gBusTeacherLocal = target;
-            gBusIncStage = 2;
-            gBusIncTimer = 0.0f;
-            gSynth.SfxTalkBlip(2);
-            SayNow("MR. BARNABY: I said put it away! Look at me when I'm talking! I mastered the intense stare in 1987!", 3.0f);
-            Say("{n9}: Bro, it's one text. You're acting very unskibidi right now.", 2.2f);
+            // Wait at the kid's seat until Barnaby's warning has been fully shown.
+            if (gSubQueue.empty())
+            {
+                gBusIncStage = 2;
+                gBusIncTimer = 0.0f;
+                gSynth.SfxTalkBlip(2);
+                SayNow("MR. BARNABY: I said put it away! Look at me when I'm talking! I mastered the intense stare in 1987!", 2.6f);
+                Say("{n9}: Bro, it's one text. You're acting very unskibidi right now.", 2.6f);
+            }
         }
         else
         {
@@ -3568,7 +3573,8 @@ static void UpdateBusIncident(float dt)
     if (gBusIncStage == 2)
     {
         gBusIncTimer += dt;
-        if (gBusIncTimer >= 4.5f)
+        // Hold the throw until both Barnaby's order and the phone kid's reply finish on screen.
+        if (gBusIncTimer >= 4.5f && gSubQueue.empty())
         {
             gBusIncStage = 3;
             gBusIncTimer = 0.0f;
@@ -3586,7 +3592,7 @@ static void UpdateBusIncident(float dt)
             gSynth.SfxGlassCrash();
             gCamShake = fmaxf(gCamShake, 0.65f);
             gScreenFlash = 0.25f;
-            SayNow("MR. BARNABY: NO PHONES! NO RIZZ! NO FUTURE!", 2.4f);
+            SayNow("MR. BARNABY: NO PHONES! NO RIZZ! NO FUTURE!", 2.0f);
         }
         return;
     }
@@ -3599,9 +3605,12 @@ static void UpdateBusIncident(float dt)
         if (d <= step)
         {
             gBusTeacherLocal = target;
-            gBusIncStage = 4;
-            SayNow("{friend}: Oh wow, Mr. Barnaby just threw {n9} out the door.", 3.4f);
-            Say("MR. BARNABY: Eyes front, class! Fresh air builds character! We're almost at the farm!", 2.8f);
+            if (gSubQueue.empty())
+            {
+                gBusIncStage = 4;
+                SayNow("{friend}: Oh wow, Mr. Barnaby just threw {n9} out the door.", 3.0f);
+                Say("MR. BARNABY: Eyes front, class! Fresh air builds character! We're almost at the farm!", 2.6f);
+            }
         }
         else
         {
