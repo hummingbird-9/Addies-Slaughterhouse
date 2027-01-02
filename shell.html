@@ -4,38 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
 <title>ADDIE'S SLAUGHTERHOUSE</title>
+<link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
-  #canvas { display: block; width: 100vw; height: 100vh; background: #000; outline: none; image-rendering: auto; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #050302; overflow: hidden; }
+  #canvas { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; background: #050302; outline: none; cursor: crosshair; }
   #loading {
-    position: fixed; inset: 0; z-index: 5; background: #000;
-    display: flex; align-items: center; justify-content: center;
-    color: #d8c8a8; font: 700 22px "Courier New", monospace; letter-spacing: 4px; text-align: center;
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center;
+    color: #d8c8a8; font: 700 20px "Courier New", Courier, monospace; letter-spacing: 4px; text-align: center;
+    text-shadow: 2px 2px 0 #1b120b; transition: opacity .4s;
   }
 </style>
 </head>
 <body>
-<canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="loading">LOADING THE FARM...</div>
 <script>
   var Module = {
     canvas: (function () { return document.getElementById('canvas'); })(),
-    setStatus: function (text) {
+    onRuntimeInitialized: function () {
       var l = document.getElementById('loading');
-      if (!l) return;
-      if (text) { l.textContent = String(text).toUpperCase(); l.style.display = 'flex'; }
-      else { l.style.display = 'none'; }
+      if (l) { l.style.opacity = '0'; window.setTimeout(function () { l.style.display = 'none'; }, 450); }
     }
   };
-</script>
-{{{ SCRIPT }}}
-<script>
-  window.addEventListener('load', function () {
-    setTimeout(function () {
-      var l = document.getElementById('loading');
-      if (l) l.style.display = 'none';
-    }, 2500);
+  window.addEventListener('error', function (e) {
+    var l = document.getElementById('loading');
+    if (l) { l.style.opacity = '1'; l.style.display = 'flex'; l.textContent = 'ERROR: ' + (e.message || 'LOAD FAILED'); }
   });
 </script>
+{{{ SCRIPT }}}
 </body>
 </html>

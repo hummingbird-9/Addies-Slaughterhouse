@@ -1,0 +1,18 @@
+// HummingbirdSRC - umbrella header
+#pragma once
+#include "HummingbirdEngine.hpp"
+#include "audio/SpatialAudio.hpp"
+#include "core/ECS.hpp"
+#include "core/InputManager.hpp"
+#include "core/Math.hpp"
+#include "loaders/SpriteTo3DMesh.hpp"
+#include "physics/Collision.hpp"
+#include "physics/Raycast.hpp"
+#include "renderer/MeshBuilder.hpp"
+#include "renderer/PixelFont.hpp"
+#include "renderer/ProceduralTextures.hpp"
+#include "renderer/Types.hpp"
+#include "renderer/WebGL3DRenderer.hpp"
+#include "ui/DialogueSystem.hpp"
+#include "ui/Dom.hpp"
+#include "ui/Hud.hpp"

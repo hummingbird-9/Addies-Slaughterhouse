@@ -1,20 +1,18 @@
-ADDIE'S SLAUGHTERHOUSE - SPRITE FOLDER
-======================================
+ADDIE'S SLAUGHTERHOUSE - ASSET FOLDER
+=====================================
 
-Put these PNG files in this folder (next to this README), then rebuild with
-`--preload-file assets`:
+addie.png
+  100x100 pixel-art sprite of Addie. At startup it is converted into a real
+  3D mesh: every pixel with alpha > 128 becomes an extruded voxel block with
+  front/back UVs, vertex normals and a PBR material (see
+  engine/src/loaders/SpriteTo3DMesh.cpp). The mesh is embedded in the
+  slaughterhouse level, casts and receives shadows, and turns to face the
+  player.
 
-  addie.png
-  teacher.png
-  phone_kid.png
-  classmate1.png
-  classmate2.png
-  classmate3.png
-  classmate4.png
-  classmate5.png
-  classmate6.png
-  classmate7.png
+classmate1.png, phone_kid.png
+  Extra character sprites kept from earlier versions of the game. They are
+  not loaded by the current 3D level but can be extruded the same way with
+  SpriteTo3DMesh::Load().
 
-They are loaded from assets/ at startup. If a PNG is missing, the game draws
-only a plain white-bordered transparent frame with the white text
-"MISSING: assets/<filename>.png" - no placeholder character art.
+All files are packed into index.data by `--preload-file assets`.
+Rebuild the game with `scripts/build_web.sh`.
