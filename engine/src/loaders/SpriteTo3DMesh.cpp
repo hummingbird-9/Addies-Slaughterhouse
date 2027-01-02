@@ -1,7 +1,7 @@
 // HummingbirdSRC - 2D sprite to 3D extruded voxel mesh builder
 #include "SpriteTo3DMesh.hpp"
 #include "../renderer/WebGL3DRenderer.hpp"
-#include "third_party/stb_image.h"
+#include "PngDecoder.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,16 +11,15 @@ namespace hb {
 
 bool SpriteTo3DMesh::Load(WebGL3DRenderer& renderer, const char* path, const SpriteMeshOptions& options,
                           SpriteMesh& out, std::string* error) {
-    int w = 0, h = 0, comp = 0;
-    unsigned char* pixels = stbi_load(path, &w, &h, &comp, 4);
-    if (!pixels) {
-        if (error) *error = std::string("cannot load sprite: ") + path;
-        printf("[hb][sprite] failed to load %s\n", path);
+    int w = 0, h = 0;
+    std::vector<uint8_t> pixels;
+    std::string decodeError;
+    if (!PngDecoder::LoadRGBA(path, pixels, w, h, &decodeError)) {
+        if (error) *error = std::string("cannot load sprite: ") + path + " (" + decodeError + ")";
+        printf("[hb][sprite] failed to load %s: %s\n", path, decodeError.c_str());
         return false;
     }
-    bool ok = BuildFromRGBA(renderer, pixels, w, h, options, out, error);
-    stbi_image_free(pixels);
-    return ok;
+    return BuildFromRGBA(renderer, pixels.data(), w, h, options, out, error);
 }
 
 bool SpriteTo3DMesh::BuildFromRGBA(WebGL3DRenderer& renderer, const uint8_t* rgba, int width, int height,

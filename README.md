@@ -57,8 +57,9 @@ pass.
   RGBA8 fallback); bloom; ACES filmic tone mapping and vignette post pass.
 - Procedural texture library (concrete, tiles, brick, wood, steel, meat,
   ceiling, signs, blood decals, windows) generated at startup in C++.
-- `SpriteTo3DMesh` loader (stb_image) that turns any RGBA sprite into a 3D
-  voxel mesh.
+- Built-in PNG decoder (`PngDecoder`, 8-bit RGBA/RGB/palette/gray, backed by
+  Emscripten's zlib) and `SpriteTo3DMesh`, which turns any RGBA sprite into a
+  3D voxel mesh.
 - ECS registry (`engine/src/core/ECS.hpp`), math/camera (`Math.hpp`),
   input manager with pointer lock (`InputManager.*`).
 - Capsule vs AABB collision and movement (`physics/Collision.*`), ray vs AABB
@@ -78,9 +79,10 @@ scripts/build_web.sh
 ```
 
 This embeds the GLSL shaders into `engine/src/shaders/EmbeddedShaders.hpp`,
-compiles the game and engine to WebAssembly and writes `index.html`,
-`index.js`, `index.wasm` and `index.data` to the repo root. Those build
-outputs are committed so the game can be served as-is.
+compiles the game and engine to WebAssembly (linking Emscripten's zlib port
+for PNG decoding) and writes `index.html`, `index.js`, `index.wasm` and
+`index.data` to the repo root. Those build outputs are committed so the game
+can be served as-is.
 
 ## Source layout
 

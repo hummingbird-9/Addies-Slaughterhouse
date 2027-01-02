@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "../loaders/third_party/stb_image.h"
+#include "../loaders/PngDecoder.hpp"
 
 namespace hb {
 
@@ -330,15 +330,14 @@ Texture* WebGL3DRenderer::CreateSolidTexture(const Vec3& linearColor) {
 
 Texture* WebGL3DRenderer::LoadTextureFile(const char* path, bool srgb, bool repeat, bool nearest, bool mipmaps,
                                           bool clampToEdge) {
-    int w = 0, h = 0, comp = 0;
-    unsigned char* pixels = stbi_load(path, &w, &h, &comp, 4);
-    if (!pixels) {
-        printf("[hb][renderer] failed to load texture: %s\n", path);
+    int w = 0, h = 0;
+    std::vector<uint8_t> pixels;
+    std::string decodeError;
+    if (!PngDecoder::LoadRGBA(path, pixels, w, h, &decodeError)) {
+        printf("[hb][renderer] failed to load texture: %s (%s)\n", path, decodeError.c_str());
         return nullptr;
     }
-    Texture* t = CreateTextureRGBA(w, h, pixels, srgb, repeat, nearest, mipmaps, clampToEdge);
-    stbi_image_free(pixels);
-    return t;
+    return CreateTextureRGBA(w, h, pixels.data(), srgb, repeat, nearest, mipmaps, clampToEdge);
 }
 
 // -------------------------------------------------------------- Targets ----
