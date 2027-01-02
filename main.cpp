@@ -1196,7 +1196,13 @@ static const float FLOOR_Y = 0.30f;
 static const float BARN_X0 = 9.0f, BARN_X1 = 35.0f, BARN_Z0 = -22.0f, BARN_Z1 = -2.0f;
 static const float DOOR_L = 19.0f, DOOR_R = 25.0f, DOOR_TOP = 4.75f;
 static const Vector3 BUS_PARKED = {20.0f, 0.02f, 27.0f};
-static const float TOWN_GATE_X = 186.0f; // town gate far east down the road
+static const float TOWN_GATE_X = 2770.0f; // town gate at the east end of the long county road
+
+// Crash obstacles the escape bus can hit (filled while the world is built).
+struct BusCircleCol { float x, z, r; };
+struct BusRectCol { float x0, x1, z0, z1, margin; };
+static std::vector<BusCircleCol> gBusCircles;
+static std::vector<BusRectCol> gBusRects;
 
 static float TerrainH(float x, float z)
 {
@@ -1215,14 +1221,18 @@ static float TerrainH(float x, float z)
 
 static void AddTerrain(MeshBuilder &mb)
 {
-    const int NX = 154, NZ = 84;
-    const float X0 = -88.0f, X1 = 220.0f, Z0 = -76.0f, Z1 = 76.0f;
+    // 2 m cells around the farm, then wider 16 m cells along the long county road east.
+    const int NXD = 160, NXC = 167, NX = NXD + NXC, NZ = 84;
+    const float X0 = -88.0f, XD = 232.0f, X1 = 2904.0f, Z0 = -76.0f, Z1 = 76.0f;
+    float xs[NX + 1];
+    for (int i = 0; i <= NXD; i++) xs[i] = LerpF(X0, XD, (float)i / (float)NXD);
+    for (int i = NXD + 1; i <= NX; i++) xs[i] = LerpF(XD, X1, (float)(i - NXD) / (float)NXC);
     int base = (int)(mb.verts.size() / 3);
     for (int j = 0; j <= NZ; j++)
     {
         for (int i = 0; i <= NX; i++)
         {
-            float x = LerpF(X0, X1, (float)i / NX);
+            float x = xs[i];
             float z = LerpF(Z0, Z1, (float)j / NZ);
             float h = TerrainH(x, z);
             float e = 0.55f;
@@ -1995,11 +2005,13 @@ static void BuildFarm()
     gVegMB.Reset();
     gSlaughterMB.Reset();
     gRouteMB.Reset();
+    gBusCircles.clear();
+    gBusRects.clear();
     AddTerrain(gTerrainMB);
 
     // dirt road and tire ruts: runs all the way east to the far town
     std::vector<Vector2> road, rutA, rutB;
-    for (float x = -86.0f; x <= 216.01f; x += 12.0f)
+    for (float x = -86.0f; x <= 2820.01f; x += 12.0f)
     {
         road.push_back(Vector2{x, 27.0f});
         rutA.push_back(Vector2{x, 26.05f});
@@ -2020,6 +2032,10 @@ static void BuildFarm()
     AddSilo(gFarmMB, V2(1.2f, -3.2f), 2.0f, 5.3f, 11u);
     AddSilo(gFarmMB, V2(5.6f, -7.2f), 1.55f, 6.1f, 29u);
     AddSlaughterhouse(gSlaughterMB, gFarmEmMB);
+    gBusCircles.push_back(BusCircleCol{1.2f, -3.2f, 2.1f});
+    gBusCircles.push_back(BusCircleCol{5.6f, -7.2f, 1.7f});
+    gBusRects.push_back(BusRectCol{8.55f, 35.45f, -22.45f, -1.65f, 2.5f});   // slaughterhouse
+    gBusRects.push_back(BusRectCol{-18.95f, -9.05f, 4.2f, 13.85f, 2.5f});   // farmhouse
 
     // sagging fences
     AddFenceLine(gFarmMB, V2(-63.0f, 31.6f), V2(-4.0f, 31.6f), 16, 1.15f, 101u);
@@ -2031,15 +2047,20 @@ static void BuildFarm()
     AddFenceLine(gFarmMB, V2(-56.0f, 34.4f), V2(-28.0f, 35.2f), 8, 1.05f, 107u, true);
 
     // gnarled valley oaks around the edges (foliage model gets the grass/foliage tile)
-    AddTree(gVegMB, V2(-62.0f, 8.0f), 1.35f, 201u, false);
-    AddTree(gVegMB, V2(-46.0f, -11.0f), 1.20f, 202u, true);
-    AddTree(gVegMB, V2(-66.0f, -26.0f), 1.45f, 203u, false);
-    AddTree(gVegMB, V2(-36.0f, 37.0f), 1.25f, 204u, true);
-    AddTree(gVegMB, V2(48.0f, 35.0f), 1.30f, 205u, false);
-    AddTree(gVegMB, V2(45.0f, -31.0f), 1.25f, 206u, true);
-    AddTree(gVegMB, V2(62.0f, -7.0f), 1.35f, 207u, false);
-    AddTree(gVegMB, V2(30.0f, -35.0f), 1.15f, 208u, true);
-    AddTree(gVegMB, V2(-22.0f, -28.0f), 1.10f, 209u, false);
+    auto farmOak = [&](float tx, float tz, float sc, uint32_t seed, bool dead)
+    {
+        AddTree(gVegMB, V2(tx, tz), sc, seed, dead);
+        gBusCircles.push_back(BusCircleCol{tx, tz, 0.42f * sc});
+    };
+    farmOak(-62.0f, 8.0f, 1.35f, 201u, false);
+    farmOak(-46.0f, -11.0f, 1.20f, 202u, true);
+    farmOak(-66.0f, -26.0f, 1.45f, 203u, false);
+    farmOak(-36.0f, 37.0f, 1.25f, 204u, true);
+    farmOak(48.0f, 35.0f, 1.30f, 205u, false);
+    farmOak(45.0f, -31.0f, 1.25f, 206u, true);
+    farmOak(62.0f, -7.0f, 1.35f, 207u, false);
+    farmOak(30.0f, -35.0f, 1.15f, 208u, true);
+    farmOak(-22.0f, -28.0f, 1.10f, 209u, false);
 
     // scrub, rocks and dry bushes outside the yard
     uint32_t st = 0x0A11CE55u;
@@ -2059,23 +2080,23 @@ static void BuildFarm()
 
     // ---- LONG ROAD EAST: the town is far away, with landmarks along the way ----
     {
-        // telephone poles and wires along the south verge
-        for (int i = 0; i <= 6; i++)
+        // telephone poles and wires along the south verge for the whole route
+        for (float px = 48.0f; px <= TOWN_GATE_X - 26.0f; px += 42.0f)
         {
-            float px = 52.0f + (float)i * 21.0f;
             float pz = 21.3f;
             float gy = TerrainH(px, pz);
             gRouteMB.Cyl(V3(px, gy - 0.2f, pz), V3(px, gy + 7.4f, pz), 0.17f, 0.12f, 7, Col(62, 48, 36));
             gRouteMB.Box(V3(px, gy + 6.8f, pz), V3(0.15f, 0.15f, 2.1f), Col(70, 54, 40));
             for (int k = -1; k <= 1; k++)
                 gRouteMB.Cyl(V3(px, gy + 6.85f, pz + (float)k * 0.85f), V3(px, gy + 7.08f, pz + (float)k * 0.85f), 0.06f, 0.045f, 6, Col(190, 182, 162));
-            if (i > 0)
+            if (px > 49.0f)
             {
-                float qx = px - 21.0f;
+                float qx = px - 42.0f;
                 float qy = TerrainH(qx, pz) + 7.04f;
                 for (int k = -1; k <= 1; k++)
                     gRouteMB.Beam(V3(qx, qy, pz + (float)k * 0.85f), V3(px, gy + 7.04f, pz + (float)k * 0.85f), 0.028f, Col(40, 38, 36));
             }
+            gBusCircles.push_back(BusCircleCol{px, pz, 0.30f});
         }
         // fence runs on both sides of the long road
         AddFenceLine(gRouteMB, V2(67.0f, 31.6f), V2(118.0f, 31.6f), 13, 1.12f, 121u);
@@ -2084,58 +2105,100 @@ static void BuildFarm()
         AddFenceLine(gRouteMB, V2(118.0f, 22.7f), V2(150.0f, 22.7f), 8, 1.08f, 124u);
         AddFenceLine(gRouteMB, V2(160.0f, 22.8f), V2(178.0f, 22.9f), 5, 1.08f, 125u);
         // oak trees on the way
-        AddTree(gVegMB, V2(54.0f, 44.0f), 1.2f, 301u, false);
-        AddTree(gVegMB, V2(66.0f, 12.5f), 1.15f, 302u, true);
-        AddTree(gVegMB, V2(92.0f, 12.5f), 1.2f, 303u, false);
-        AddTree(gVegMB, V2(100.0f, 44.0f), 1.25f, 304u, false);
-        AddTree(gVegMB, V2(124.0f, 12.5f), 1.2f, 305u, false);
-        AddTree(gVegMB, V2(138.0f, 42.0f), 1.3f, 306u, false);
-        AddTree(gVegMB, V2(150.0f, 14.0f), 1.15f, 307u, true);
-        AddTree(gVegMB, V2(172.0f, 42.0f), 1.25f, 308u, false);
-        AddTree(gVegMB, V2(118.0f, 36.5f), 1.2f, 309u, false);
-        AddTree(gVegMB, V2(146.0f, 46.0f), 1.25f, 310u, true);
-        AddTree(gVegMB, V2(128.0f, 44.0f), 1.15f, 311u, false);
-        AddTree(gVegMB, V2(182.0f, 13.0f), 1.2f, 312u, false);
+        auto routeOak = [&](float tx, float tz, float sc, uint32_t seed, bool dead)
+        {
+            AddTree(gVegMB, V2(tx, tz), sc, seed, dead);
+            gBusCircles.push_back(BusCircleCol{tx, tz, 0.42f * sc});
+        };
+        routeOak(54.0f, 44.0f, 1.2f, 301u, false);
+        routeOak(66.0f, 12.5f, 1.15f, 302u, true);
+        routeOak(92.0f, 12.5f, 1.2f, 303u, false);
+        routeOak(100.0f, 44.0f, 1.25f, 304u, false);
+        routeOak(124.0f, 12.5f, 1.2f, 305u, false);
+        routeOak(138.0f, 42.0f, 1.3f, 306u, false);
+        routeOak(150.0f, 14.0f, 1.15f, 307u, true);
+        routeOak(172.0f, 42.0f, 1.25f, 308u, false);
+        routeOak(118.0f, 36.5f, 1.2f, 309u, false);
+        routeOak(146.0f, 46.0f, 1.25f, 310u, true);
+        routeOak(128.0f, 44.0f, 1.15f, 311u, false);
+        routeOak(182.0f, 13.0f, 1.2f, 312u, false);
+        // fences lining the long road east in runs with gaps
+        uint32_t fseed = 400u;
+        for (float fx = 196.0f; fx < TOWN_GATE_X - 40.0f; fx += 86.0f)
+        {
+            AddFenceLine(gRouteMB, V2(fx, 31.6f), V2(fx + 62.0f, 31.6f), 7, 1.10f, fseed++);
+            if (!(fx + 84.0f > 898.0f && fx < 948.0f))
+                AddFenceLine(gRouteMB, V2(fx + 18.0f, 22.6f), V2(fx + 80.0f, 22.6f), 7, 1.08f, fseed++);
+        }
+        // oak trees scattered along the whole route (with collision)
+        uint32_t ots = 0x7EE5A11u;
+        auto orand = [&]() -> float { ots ^= ots << 13; ots ^= ots >> 17; ots ^= ots << 5; return (float)(ots & 0xFFFF) / 65535.0f; };
+        for (int i = 0; i < 46; i++)
+        {
+            float tx = 208.0f + orand() * (TOWN_GATE_X - 260.0f);
+            float tz = 27.0f + ((i % 2 == 0) ? 1.0f : -1.0f) * (10.5f + orand() * 31.0f);
+            float sc = 1.05f + orand() * 0.35f;
+            bool dead = orand() < 0.3f;
+            if (tx > 372.0f && tx < 420.0f && tz > 33.0f) continue;          // red barn and silo
+            if (tx > 900.0f && tx < 946.0f && tz > 6.0f && tz < 30.0f) continue; // gas station lot
+            if (tx > 1404.0f && tx < 1438.0f && tz > 33.0f) continue;        // water tower
+            if (tx > 1906.0f && tx < 1940.0f && tz < 0.0f) continue;         // north barn and silo
+            if (tz > 22.0f && tz < 32.0f) continue;
+            routeOak(tx, tz, sc, 500u + (uint32_t)i, dead);
+        }
         // red barn and silo
-        float by = TerrainH(78.0f, 43.0f);
-        gRouteMB.Box(V3(78.0f, by + 2.3f, 43.0f), V3(8.0f, 4.6f, 6.0f), Col(126, 38, 30));
-        gRouteMB.Box(V3(78.0f, by + 4.78f, 43.0f), V3(8.7f, 0.5f, 6.7f), Col(66, 50, 42));
-        gRouteMB.Box(V3(78.0f, by + 5.18f, 43.0f), V3(6.4f, 0.42f, 4.2f), Col(78, 60, 50));
-        gRouteMB.Box(V3(78.0f, by + 1.4f, 39.93f), V3(2.6f, 2.7f, 0.12f), Col(74, 30, 24));
-        gRouteMB.Box(V3(78.0f, by + 2.85f, 39.92f), V3(2.95f, 0.12f, 0.08f), Col(228, 220, 200));
+        float by = TerrainH(390.0f, 43.0f);
+        gRouteMB.Box(V3(390.0f, by + 2.3f, 43.0f), V3(8.0f, 4.6f, 6.0f), Col(126, 38, 30));
+        gRouteMB.Box(V3(390.0f, by + 4.78f, 43.0f), V3(8.7f, 0.5f, 6.7f), Col(66, 50, 42));
+        gRouteMB.Box(V3(390.0f, by + 5.18f, 43.0f), V3(6.4f, 0.42f, 4.2f), Col(78, 60, 50));
+        gRouteMB.Box(V3(390.0f, by + 1.4f, 39.93f), V3(2.6f, 2.7f, 0.12f), Col(74, 30, 24));
+        gRouteMB.Box(V3(390.0f, by + 2.85f, 39.92f), V3(2.95f, 0.12f, 0.08f), Col(228, 220, 200));
         for (int k = -1; k <= 1; k += 2)
-            gRouteMB.Box(V3(78.0f + (float)k * 2.55f, by + 2.7f, 39.94f), V3(0.95f, 0.95f, 0.10f), Col(46, 42, 38));
-        float sy = TerrainH(84.5f, 44.5f);
-        gRouteMB.Cyl(V3(84.5f, sy - 0.2f, 44.5f), V3(84.5f, sy + 8.2f, 44.5f), 1.55f, 1.55f, 14, Col(156, 152, 142));
-        gRouteMB.Sphere(V3(84.5f, sy + 8.2f, 44.5f), V3(1.55f, 0.75f, 1.55f), 12, 6, Col(120, 118, 112));
+            gRouteMB.Box(V3(390.0f + (float)k * 2.55f, by + 2.7f, 39.94f), V3(0.95f, 0.95f, 0.10f), Col(46, 42, 38));
+        float sy = TerrainH(396.5f, 44.5f);
+        gRouteMB.Cyl(V3(396.5f, sy - 0.2f, 44.5f), V3(396.5f, sy + 8.2f, 44.5f), 1.55f, 1.55f, 14, Col(156, 152, 142));
+        gRouteMB.Sphere(V3(396.5f, sy + 8.2f, 44.5f), V3(1.55f, 0.75f, 1.55f), 12, 6, Col(120, 118, 112));
+        gBusRects.push_back(BusRectCol{386.0f, 394.0f, 40.0f, 46.0f, 2.2f});
+        gBusCircles.push_back(BusCircleCol{396.5f, 44.5f, 1.75f});
         // roadside gas station and store
-        float gy0 = TerrainH(108.0f, 14.5f);
-        gRouteMB.Box(V3(108.0f, gy0 + 1.8f, 14.5f), V3(6.0f, 3.6f, 4.0f), Col(196, 188, 168));
-        gRouteMB.Box(V3(108.0f, gy0 + 3.78f, 14.5f), V3(6.5f, 0.4f, 4.5f), Col(122, 44, 34));
-        gFarmEmMB.Box(V3(108.0f, gy0 + 2.0f, 16.56f), V3(4.6f, 1.5f, 0.08f), Col(250, 214, 130));
-        gRouteMB.Box(V3(108.0f, gy0 + 1.2f, 16.60f), V3(1.1f, 2.4f, 0.10f), Col(44, 38, 32));
-        float cy0 = TerrainH(108.0f, 19.0f);
-        gRouteMB.Box(V3(108.0f, cy0 + 4.35f, 19.0f), V3(8.6f, 0.5f, 5.4f), Col(200, 196, 184));
-        gRouteMB.Box(V3(108.0f, cy0 + 4.05f, 19.0f), V3(8.8f, 0.22f, 5.6f), Col(136, 44, 34));
+        const float GX = 920.0f;
+        float gy0 = TerrainH(GX, 14.5f);
+        gRouteMB.Box(V3(GX, gy0 + 1.8f, 14.5f), V3(6.0f, 3.6f, 4.0f), Col(196, 188, 168));
+        gRouteMB.Box(V3(GX, gy0 + 3.78f, 14.5f), V3(6.5f, 0.4f, 4.5f), Col(122, 44, 34));
+        gFarmEmMB.Box(V3(GX, gy0 + 2.0f, 16.56f), V3(4.6f, 1.5f, 0.08f), Col(250, 214, 130));
+        gRouteMB.Box(V3(GX, gy0 + 1.2f, 16.60f), V3(1.1f, 2.4f, 0.10f), Col(44, 38, 32));
+        float cy0 = TerrainH(GX, 19.0f);
+        gRouteMB.Box(V3(GX, cy0 + 4.35f, 19.0f), V3(8.6f, 0.5f, 5.4f), Col(200, 196, 184));
+        gRouteMB.Box(V3(GX, cy0 + 4.05f, 19.0f), V3(8.8f, 0.22f, 5.6f), Col(136, 44, 34));
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2)
-                gRouteMB.Cyl(V3(108.0f + (float)sx * 3.7f, cy0 - 0.1f, 19.0f + (float)sz * 2.1f), V3(108.0f + (float)sx * 3.7f, cy0 + 4.15f, 19.0f + (float)sz * 2.1f), 0.15f, 0.15f, 8, Col(88, 86, 80));
+            {
+                gRouteMB.Cyl(V3(GX + (float)sx * 3.7f, cy0 - 0.1f, 19.0f + (float)sz * 2.1f), V3(GX + (float)sx * 3.7f, cy0 + 4.15f, 19.0f + (float)sz * 2.1f), 0.15f, 0.15f, 8, Col(88, 86, 80));
+                gBusCircles.push_back(BusCircleCol{GX + (float)sx * 3.7f, 19.0f + (float)sz * 2.1f, 0.32f});
+            }
         for (int k = -1; k <= 1; k += 2)
         {
-            float px = 108.0f + (float)k * 2.4f;
+            float px = GX + (float)k * 2.4f;
             gRouteMB.Box(V3(px, cy0 + 0.9f, 19.0f), V3(0.75f, 1.7f, 0.55f), Col(196, 48, 36));
             gFarmEmMB.Box(V3(px, cy0 + 1.4f, 19.30f), V3(0.5f, 0.32f, 0.05f), Col(250, 226, 150));
+            gBusCircles.push_back(BusCircleCol{px, 19.0f, 0.75f});
         }
-        gRouteMB.Cyl(V3(111.6f, cy0 - 0.1f, 22.0f), V3(111.6f, cy0 + 3.4f, 22.0f), 0.10f, 0.09f, 6, Col(80, 80, 78));
-        gRouteMB.Box(V3(111.6f, cy0 + 3.9f, 22.0f), V3(0.16f, 1.3f, 1.8f), Col(196, 48, 36));
+        gRouteMB.Cyl(V3(GX + 3.6f, cy0 - 0.1f, 22.0f), V3(GX + 3.6f, cy0 + 3.4f, 22.0f), 0.10f, 0.09f, 6, Col(80, 80, 78));
+        gRouteMB.Box(V3(GX + 3.6f, cy0 + 3.9f, 22.0f), V3(0.16f, 1.3f, 1.8f), Col(196, 48, 36));
+        gBusRects.push_back(BusRectCol{GX - 6.0f, GX + 6.0f, 12.5f, 16.5f, 2.2f});
+        gBusCircles.push_back(BusCircleCol{GX + 3.6f, 22.0f, 0.18f});
         // water tower on the way into town
-        float wy = TerrainH(160.0f, 42.0f);
+        const float WX = 1420.0f;
+        float wy = TerrainH(WX, 42.0f);
         for (int sx = -1; sx <= 1; sx += 2)
             for (int sz = -1; sz <= 1; sz += 2)
-                gRouteMB.Beam(V3(160.0f + (float)sx * 2.2f, wy, 42.0f + (float)sz * 2.2f), V3(160.0f + (float)sx * 1.3f, wy + 8.0f, 42.0f + (float)sz * 1.3f), 0.28f, Col(96, 92, 86));
-        gRouteMB.Cyl(V3(160.0f, wy + 7.6f, 42.0f), V3(160.0f, wy + 11.4f, 42.0f), 3.1f, 3.1f, 16, Col(146, 142, 130));
-        gRouteMB.Sphere(V3(160.0f, wy + 11.4f, 42.0f), V3(3.1f, 1.4f, 3.1f), 16, 6, Col(112, 108, 100));
-        gRouteMB.Box(V3(160.0f, wy + 9.6f, 42.0f + 3.12f), V3(2.2f, 0.9f, 0.08f), Col(208, 196, 160));
+            {
+                gRouteMB.Beam(V3(WX + (float)sx * 2.2f, wy, 42.0f + (float)sz * 2.2f), V3(WX + (float)sx * 1.3f, wy + 8.0f, 42.0f + (float)sz * 1.3f), 0.28f, Col(96, 92, 86));
+                gBusCircles.push_back(BusCircleCol{WX + (float)sx * 2.1f, 42.0f + (float)sz * 2.1f, 0.42f});
+            }
+        gRouteMB.Cyl(V3(WX, wy + 7.6f, 42.0f), V3(WX, wy + 11.4f, 42.0f), 3.1f, 3.1f, 16, Col(146, 142, 130));
+        gRouteMB.Sphere(V3(WX, wy + 11.4f, 42.0f), V3(3.1f, 1.4f, 3.1f), 16, 6, Col(112, 108, 100));
+        gRouteMB.Box(V3(WX, wy + 9.6f, 42.0f + 3.12f), V3(2.2f, 0.9f, 0.08f), Col(208, 196, 160));
         // hay bales in the fields
         const float hb[][2] = {{64.0f, 13.5f}, {69.0f, 15.5f}, {96.0f, 40.0f}, {131.0f, 39.0f}, {142.0f, 41.0f}, {120.0f, 45.0f}, {170.0f, 14.0f}};
         for (int i = 0; i < 7; i++)
@@ -2144,23 +2207,59 @@ static void BuildFarm()
             float gy = TerrainH(bx, bz);
             if (i % 2 == 0) gRouteMB.Cyl(V3(bx, gy - 0.05f, bz), V3(bx, gy + 1.45f, bz), 0.78f, 0.78f, 12, Col(188, 156, 92));
             else gRouteMB.Cyl(V3(bx - 0.85f, gy + 0.72f, bz), V3(bx + 0.85f, gy + 0.72f, bz), 0.74f, 0.74f, 12, Col(176, 146, 86));
+            gBusCircles.push_back(BusCircleCol{bx, bz, 0.86f});
+        }
+        // more hay bales scattered along the long road
+        uint32_t hbs = 0xBA1E5u;
+        auto hrand = [&]() -> float { hbs ^= hbs << 13; hbs ^= hbs >> 17; hbs ^= hbs << 5; return (float)(hbs & 0xFFFF) / 65535.0f; };
+        for (int i = 0; i < 24; i++)
+        {
+            float bx = 250.0f + (float)i * 104.0f + hrand() * 46.0f;
+            if (bx > TOWN_GATE_X - 90.0f) break;
+            float bz = 27.0f + ((i % 2 == 0) ? 1.0f : -1.0f) * (11.5f + hrand() * 26.0f);
+            if (bx > 378.0f && bx < 404.0f && bz > 33.0f) continue;
+            if (bx > 898.0f && bx < 948.0f && bz > 6.0f && bz < 30.0f) continue;
+            if (bx > 1404.0f && bx < 1438.0f && bz > 33.0f) continue;
+            if (bx > 1904.0f && bx < 1940.0f && bz < 0.0f) continue;
+            float gy = TerrainH(bx, bz);
+            if (i % 2 == 0) gRouteMB.Cyl(V3(bx, gy - 0.05f, bz), V3(bx, gy + 1.45f, bz), 0.78f, 0.78f, 12, Col(188, 156, 92));
+            else gRouteMB.Cyl(V3(bx - 0.85f, gy + 0.72f, bz), V3(bx + 0.85f, gy + 0.72f, bz), 0.74f, 0.74f, 12, Col(176, 146, 86));
+            gBusCircles.push_back(BusCircleCol{bx, bz, 0.86f});
+        }
+        // second barn and silo on the north side of the road
+        {
+            const float BX = 1920.0f, BZ = -14.0f;
+            float b2y = TerrainH(BX, BZ);
+            gRouteMB.Box(V3(BX, b2y + 2.3f, BZ), V3(8.0f, 4.6f, 6.0f), Col(104, 52, 42));
+            gRouteMB.Box(V3(BX, b2y + 4.78f, BZ), V3(8.7f, 0.5f, 6.7f), Col(56, 46, 40));
+            gRouteMB.Box(V3(BX, b2y + 5.18f, BZ), V3(6.4f, 0.42f, 4.2f), Col(66, 54, 46));
+            gRouteMB.Box(V3(BX, b2y + 1.4f, BZ + 3.07f), V3(2.6f, 2.7f, 0.12f), Col(62, 28, 22));
+            gRouteMB.Box(V3(BX, b2y + 2.85f, BZ + 3.08f), V3(2.95f, 0.12f, 0.08f), Col(222, 214, 196));
+            float b2s = TerrainH(BX + 8.5f, BZ - 1.5f);
+            gRouteMB.Cyl(V3(BX + 8.5f, b2s - 0.2f, BZ - 1.5f), V3(BX + 8.5f, b2s + 8.2f, BZ - 1.5f), 1.55f, 1.55f, 14, Col(146, 142, 132));
+            gRouteMB.Sphere(V3(BX + 8.5f, b2s + 8.2f, BZ - 1.5f), V3(1.55f, 0.75f, 1.55f), 12, 6, Col(110, 108, 102));
+            gBusRects.push_back(BusRectCol{BX - 4.0f, BX + 4.0f, BZ - 3.0f, BZ + 3.0f, 2.2f});
+            gBusCircles.push_back(BusCircleCol{BX + 8.5f, BZ - 1.5f, 1.75f});
         }
         // town limit sign just before the gate
-        float sgY = TerrainH(178.0f, 22.15f);
-        gRouteMB.Cyl(V3(178.0f, sgY - 0.1f, 22.15f), V3(178.0f, sgY + 3.3f, 22.15f), 0.09f, 0.08f, 6, Col(84, 82, 78));
-        gRouteMB.Box(V3(178.0f, sgY + 3.55f, 22.15f), V3(0.14f, 1.5f, 2.0f), Col(228, 224, 210));
-        gRouteMB.Box(V3(178.0f, sgY + 3.72f, 22.23f), V3(0.10f, 0.42f, 1.45f), Col(40, 40, 44));
-        gRouteMB.Box(V3(178.0f, sgY + 3.24f, 22.23f), V3(0.10f, 0.30f, 1.0f), Col(40, 40, 44));
+        const float SGX = TOWN_GATE_X - 8.0f;
+        float sgY = TerrainH(SGX, 22.15f);
+        gRouteMB.Cyl(V3(SGX, sgY - 0.1f, 22.15f), V3(SGX, sgY + 3.3f, 22.15f), 0.09f, 0.08f, 6, Col(84, 82, 78));
+        gRouteMB.Box(V3(SGX, sgY + 3.55f, 22.15f), V3(0.14f, 1.5f, 2.0f), Col(228, 224, 210));
+        gRouteMB.Box(V3(SGX, sgY + 3.72f, 22.23f), V3(0.10f, 0.42f, 1.45f), Col(40, 40, 44));
+        gRouteMB.Box(V3(SGX, sgY + 3.24f, 22.23f), V3(0.10f, 0.30f, 1.0f), Col(40, 40, 44));
+        gBusCircles.push_back(BusCircleCol{SGX, 22.15f, 0.18f});
         // scrub along the route
         uint32_t st2 = 0x0BADF00Du;
         auto rr2 = [&]() -> float { st2 ^= st2 << 13; st2 ^= st2 >> 17; st2 ^= st2 << 5; return (float)(st2 & 0xFFFF) / 65535.0f; };
-        for (int i = 0; i < 44; i++)
+        for (int i = 0; i < 120; i++)
         {
-            float x = 44.0f + rr2() * 136.0f;
-            float z = (i % 2 == 0) ? (-42.0f + rr2() * 28.0f) : (35.0f + rr2() * 25.0f);
-            if (x > 60.0f && x < 90.0f && z > 34.0f) continue;
-            if (x > 100.0f && x < 116.0f && z > 8.0f && z < 25.0f) continue;
-            if (x > 152.0f && x < 168.0f && z > 34.0f) continue;
+            float x = 44.0f + rr2() * (TOWN_GATE_X - 100.0f);
+            float z = (i % 2 == 0) ? (-42.0f + rr2() * 28.0f) : (34.0f + rr2() * 26.0f);
+            if (x > 374.0f && x < 408.0f && z > 32.0f) continue;
+            if (x > 900.0f && x < 946.0f && z > 6.0f && z < 30.0f) continue;
+            if (x > 1404.0f && x < 1438.0f && z > 32.0f) continue;
+            if (x > 1902.0f && x < 1944.0f && z < 0.0f) continue;
             float y = TerrainH(x, z);
             float s = 0.35f + rr2() * 0.65f;
             if (i % 3 == 0)
@@ -2193,6 +2292,7 @@ static void BuildFarm()
             gRouteMB.Box(V3(TX, pb + 3.15f, pz), V3(0.52f, 6.3f, 0.52f), Col(86, 62, 42));
             gRouteMB.Box(V3(TX, pb + 0.35f, pz), V3(0.78f, 0.70f, 0.78f), Col(104, 98, 90));
             gFarmEmMB.Box(V3(TX - 0.32f, pb + 4.55f, pz), V3(0.10f, 0.34f, 0.34f), Col(246, 194, 88));
+            gBusCircles.push_back(BusCircleCol{TX, pz, 0.48f});
         }
         float gb = TerrainH(TX, 27.0f);
         gRouteMB.Box(V3(TX, gb + 6.20f, 27.0f), V3(0.60f, 0.72f, 11.2f), Col(78, 54, 36));
@@ -2217,6 +2317,10 @@ static void BuildFarm()
         tbox(TX + 18.0f, 35.0f, 7.6f, 5.6f, 0.38f, Col(62, 52, 44));
         gRouteMB.Box(V3(TX + 18.0f, baseD + 1.0f, 32.44f), V3(1.15f, 2.0f, 0.12f), Col(40, 34, 28));
         trow(TX + 18.0f, 35.0f, 3, 2.0f, 1.0f, 1.05f, 2.45f, Col(236, 190, 108), 32.40f);
+        gBusRects.push_back(BusRectCol{TX + 2.0f, TX + 10.0f, 15.5f, 20.5f, 2.2f});
+        gBusRects.push_back(BusRectCol{TX + 12.0f, TX + 20.0f, 16.0f, 21.0f, 2.2f});
+        gBusRects.push_back(BusRectCol{TX + 2.5f, TX + 11.5f, 33.5f, 38.5f, 2.2f});
+        gBusRects.push_back(BusRectCol{TX + 14.5f, TX + 21.5f, 32.5f, 37.5f, 2.2f});
     }
 
     // hazy late-afternoon sun baked into the emissive pass
@@ -2913,7 +3017,7 @@ static const char *REPLY_GENERIC[4][3][2] = {
     },
     {
         {"Not funny. Okay, a little funny. Don't leave me. I'll cry and it'll be loud.", "I'm laughing so I don't cry. That's normal, right? Why is the bus cold?"},
-        {"WHY WOULD YOU SAY THAT? Now I have to look. I don't want to look. I'm looking. AAAAAA.", "If I hear ONE chainsaw, I'm calling my mom. She's a lawyer. And a hugger."},
+        {"WHY WOULD YOU SAY THAT? Now I have to look. I don't want to look. I'm looking. AAAAAA.", "If I hear ONE chainsaw, I'm calling my mom. She's a lawyer."},
         {"Hyped? I feel like I'm gonna throw up. But with confidence! Okay. Stay where I can see you.", "I'll act brave! I've seen a movie about this. Don't go in the barn. We're going in the barn, aren't we?"},
     },
     {
@@ -3391,8 +3495,20 @@ static void BeginSetup()
 }
 
 // ---- ACT I: BUS RIDE ----
-static const float BUS_START_X = -72.0f;
-static const float BUS_SPEED = 3.3f; // long enough for the phone-kid scene to play out before arrival
+static const float BUS_START_X = -84.0f;
+static const float BUS_SPEED = 2.1f; // about 50 seconds to the farm: long ride with plenty of bus dialogue
+static int gBusChatNext = 0;
+static float gBusChatTimer = 0.0f;
+static const char *BUS_RIDE_CHATTER[] = {
+    "{friend}: So we're just not gonna talk about the kid-shaped hole in that window? Cool. Cool cool cool.",
+    "MR. BARNABY: Fun fact, class: Addie's Slaughterhouse has been in her family for six generations! Or seven. The paperwork is... wet.",
+    "{n6}: Bro, every cow out there is staring at our bus. Blink twice if you need help, cows.",
+    "ADDIE: Driver says we're almost there. He's been saying that for nine miles. He won't look at me.",
+    "MR. BARNABY: Permission slips out, everyone! No slip, no tour! You go in the SPECIAL line!",
+    "{friend}: If we pass a sign that says 'abandon all hope', I'm asking to use the bathroom and never coming back.",
+    "MR. BARNABY: Look at those vines, class! Grapes! Probably not cursed at all! Probably!",
+    "{n7}: This bus smells like pennies and old rain. I'm gonna be so normal about it.",
+};
 // idx: 0 Addie, 1 Mr. Barnaby, 2 best friend, 3-5 optional friends, 6-8 auto classmates, 9 phone kid
 static const int BUS_CHAR_ROW[10] = {7, 8, 3, 2, 4, 4, 5, 5, 6, 2};
 static const int BUS_CHAR_SIDE[10] = {1, -1, 1, -1, 1, -1, 1, -1, 1, 1};
@@ -3596,6 +3712,10 @@ static void InitBusRide()
     Say("MR. BARNABY: Fifty miles to Addie's farm, class! Best field trip in Sonoma County! The permission slip was NOTARIZED!", 3.0f);
     Say("{n9}: Bro, why is my phone already on one bar? This bus is giving me Ohio vibes.", 2.6f);
     Say("ADDIE: ...Don't sit near the window, {name}. The glass is hungry.", 2.4f);
+    Say("MR. BARNABY: Now, who can tell me what a slaughterhouse is? Anyone? {name}? ...Anyone?", 3.0f);
+    Say("{friend}: I looked it up. The top review just said 'RUN.' Four stars.", 2.8f);
+    gBusChatNext = 0;
+    gBusChatTimer = 0.0f;
 }
 
 static Vector3 BusSeatWorld(int idx)
@@ -3849,6 +3969,18 @@ static void UpdateBus(float dt)
     UpdateBusSuspension(dt, gBusArrived ? 0.06f : 1.0f, gBusT);
     UpdateBusIncident(dt);
     UpdatePhoneThrow(dt);
+    // Once the phone-kid scene is over, keep the class talking all the way to the farm.
+    if (!gBusArrived && gBusIncStage == 4 && !gTalk.active)
+    {
+        gBusChatTimer += dt;
+        if (gBusChatTimer >= 4.6f && gSubQueue.empty())
+        {
+            gBusChatTimer = 0.0f;
+            int n = (int)(sizeof(BUS_RIDE_CHATTER) / sizeof(BUS_RIDE_CHATTER[0]));
+            SayNow(BUS_RIDE_CHATTER[gBusChatNext % n], 3.2f);
+            gBusChatNext++;
+        }
+    }
     if (gTalk.active)
     {
         if (gTalk.npc == 9 && !gChars[9].alive) CloseTalk();
@@ -4426,7 +4558,10 @@ static float gWinTimer = 0.0f;
 static float gEscapeT = 0.0f;
 static const float ESC_TOWN_X = TOWN_GATE_X;
 static const float ESC_FADE_TIME = 1.6f;
-static const float ESC_TOP_SPEED = 20.0f;
+static const float ESC_TOP_SPEED = 53.6448f; // 120 mph
+static const float ESC_TOTAL_MI = 20.0f;
+static float gBusHp = 100.0f, gBusCrashCd = 0.0f;
+static bool gBusWrecked = false;
 
 static void InitArenaConstants()
 {
@@ -4881,6 +5016,7 @@ static void WinGame()
     for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; gBusWheelSpin[i] = 0.0f; }
     gBusT = 0.0f;
     gBusDriveSpeed = 0.0f;
+    gBusHp = 100.0f; gBusWrecked = false; gBusCrashCd = 0.0f;
     gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
     gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
     gBusSuspPitch = gBusSuspPitchVel = 0.0f;
@@ -5368,6 +5504,7 @@ static void EnterEscapeBus()
     gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
     gEscapeCamYaw = 0.0f; gEscapeCamPitch = 0.0f;
     gEscapeLookGuard = 0.25f;
+    gBusHp = 100.0f; gBusWrecked = false; gBusCrashCd = 0.0f;
     for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; gBusWheelSpin[i] = 0.0f; }
     gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
     gBusSuspPitch = gBusSuspPitchVel = 0.0f;
@@ -5378,18 +5515,83 @@ static void EnterEscapeBus()
 static const float BUS_WX[4] = {3.0f, 3.0f, -3.0f, -3.0f};  // FL, FR, RL, RR
 static const float BUS_WZ[4] = {-1.33f, 1.33f, -1.33f, 1.33f};
 
-static void ResolveBusRect(float x0, float x1, float z0, float z1, float margin)
+// Crash damage: the bus is tough. Small scrapes do nothing; a hard hit costs a few points.
+static void BusCrashDamage(float closing)
 {
-    float minx = x0 - margin, maxx = x1 + margin, minz = z0 - margin, maxz = z1 + margin;
+    if (closing < 6.5f || gBusCrashCd > 0.0f || gBusWrecked) return;
+    gBusCrashCd = 0.30f;
+    float dmg = (closing - 6.5f) * 1.0f;
+    gBusHp = fmaxf(0.0f, gBusHp - dmg);
+    gCamShake = fmaxf(gCamShake, 0.22f + 0.85f * Clamp01(closing / 35.0f));
+    gScreenFlash = fmaxf(gScreenFlash, 0.10f * Clamp01(closing / 30.0f));
+    gSynth.SfxGlassCrash();
+    if (closing > 10.0f) gSynth.SfxPipeClang(0.55f + 0.35f * fminf(1.0f, closing / 40.0f));
+    if (gBusHp <= 0.0f) { gBusHp = 0.0f; gBusWrecked = true; }
+}
+
+static void ResolveBusRect(const BusRectCol &r)
+{
+    float minx = r.x0 - r.margin, maxx = r.x1 + r.margin, minz = r.z0 - r.margin, maxz = r.z1 + r.margin;
     if (gBusX <= minx || gBusX >= maxx || gBusZ <= minz || gBusZ >= maxz) return;
     float dl = gBusX - minx, dr = maxx - gBusX, dtp = gBusZ - minz, db = maxz - gBusZ;
     float m = fminf(fminf(dl, dr), fminf(dtp, db));
-    if (m == dl) { gBusX = minx; if (gBusVelX > 0.0f) gBusVelX *= -0.12f; }
-    else if (m == dr) { gBusX = maxx; if (gBusVelX < 0.0f) gBusVelX *= -0.12f; }
-    else if (m == dtp) { gBusZ = minz; if (gBusVelZ > 0.0f) gBusVelZ *= -0.12f; }
-    else { gBusZ = maxz; if (gBusVelZ < 0.0f) gBusVelZ *= -0.12f; }
+    float closing = 0.0f;
+    if (m == dl) { gBusX = minx; if (gBusVelX > 0.0f) { closing = gBusVelX; gBusVelX *= -0.14f; gBusVelZ *= 0.92f; } }
+    else if (m == dr) { gBusX = maxx; if (gBusVelX < 0.0f) { closing = -gBusVelX; gBusVelX *= -0.14f; gBusVelZ *= 0.92f; } }
+    else if (m == dtp) { gBusZ = minz; if (gBusVelZ > 0.0f) { closing = gBusVelZ; gBusVelZ *= -0.14f; gBusVelX *= 0.92f; } }
+    else { gBusZ = maxz; if (gBusVelZ < 0.0f) { closing = -gBusVelZ; gBusVelZ *= -0.14f; gBusVelX *= 0.92f; } }
     gBusYawRate *= 0.75f;
     gCamShake = fmaxf(gCamShake, 0.22f * Clamp01(sqrtf(gBusVelX * gBusVelX + gBusVelZ * gBusVelZ) / 12.0f));
+    if (closing > 0.0f) BusCrashDamage(closing);
+}
+
+// Bus body against round obstacles (trees, poles, bales, silos, tank legs): three circles along the chassis.
+static void ResolveBusCircles()
+{
+    const float R = 1.42f;
+    const float LX[3] = {2.65f, 0.0f, -2.65f};
+    float ch = cosf(gBusHeading), sh = sinf(gBusHeading);
+    for (const BusCircleCol &c : gBusCircles)
+    {
+        for (int k = 0; k < 3; k++)
+        {
+            float bx = gBusX + ch * LX[k], bz = gBusZ + sh * LX[k];
+            float dx = bx - c.x, dz = bz - c.z;
+            float rs = R + c.r;
+            float d2 = dx * dx + dz * dz;
+            if (d2 >= rs * rs) continue;
+            float d = sqrtf(d2);
+            float nx, nz;
+            if (d > 0.001f) { nx = dx / d; nz = dz / d; }
+            else { nx = -ch; nz = -sh; }
+            float pen = rs - d;
+            gBusX += nx * pen; gBusZ += nz * pen;
+            float vn = gBusVelX * nx + gBusVelZ * nz;
+            if (vn < 0.0f)
+            {
+                float closing = -vn;
+                gBusVelX -= 1.16f * vn * nx;
+                gBusVelZ -= 1.16f * vn * nz;
+                gBusVelX *= 0.96f; gBusVelZ *= 0.96f;
+                float ox = ch * LX[k], oz = sh * LX[k];
+                gBusYawRate += (ox * nz - oz * nx) * closing * (k == 0 ? -0.05f : (k == 2 ? 0.05f : 0.0f));
+                BusCrashDamage(closing);
+            }
+        }
+    }
+}
+
+static void RestartEscapeBus()
+{
+    gBusX = ClampF(gBusX, BUS_PARKED.x + 6.0f, ESC_TOWN_X - 10.0f);
+    gBusZ = 27.0f;
+    gBusHeading = 0.0f; gBusSteer = 0.0f; gBusYawRate = 0.0f;
+    gBusVelX = gBusVelZ = 0.0f; gBusDriveSpeed = 0.0f;
+    gBusHp = 100.0f; gBusWrecked = false; gBusCrashCd = 0.0f;
+    gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
+    gEscapeCamYaw = 0.0f; gEscapeCamPitch = 0.0f;
+    gEscapeLookGuard = 0.20f;
+    for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; }
 }
 
 // Ground height under a wheel: the dirt road sits slightly above the flattened terrain.
@@ -5414,7 +5616,7 @@ static float BusTyreForce(float alpha, float muFz)
 static void StepEscapeBusPhysics(float h, float throttle, float brake, float steerInput, bool handbrake, bool arrived)
 {
     const float G = 9.81f, HCG = 1.4f, TRACK = 2.66f, LWB = 6.0f, IZ_M = 5.5f;
-    const float ENGINE_ACCEL = 3.2f, ENGINE_POWER = 70.0f, BRAKE_DECEL = 5.5f, REV_ACCEL = 2.4f, REV_POWER = 35.0f;
+    const float ENGINE_ACCEL = 4.2f, ENGINE_POWER = 150.0f, BRAKE_DECEL = 6.5f, REV_ACCEL = 2.4f, REV_POWER = 35.0f;
 
     float sp = sqrtf(gBusVelX * gBusVelX + gBusVelZ * gBusVelZ);
     float steerLimit = 0.52f / (1.0f + (sp / 7.5f) * (sp / 7.5f));
@@ -5491,8 +5693,8 @@ static void StepEscapeBusPhysics(float h, float throttle, float brake, float ste
         offRoad += (1.0f - roadW) * 0.25f;
     }
 
-    // Rolling resistance and aero drag.
-    float dragLong = (0.32f + 1.3f * offRoad) + 0.009f * vx * fabsf(vx);
+    // Rolling resistance and aero drag (loose grass slows the bus a lot at speed).
+    float dragLong = (0.30f + 0.4f * offRoad) + (0.00085f + 0.0035f * offRoad) * vx * fabsf(vx);
     if (fabsf(vx) > 0.01f) fxTotal -= (vx > 0.0f ? dragLong : -dragLong);
     fzTotal -= vz * 0.5f;
 
@@ -5512,6 +5714,7 @@ static void StepEscapeBusPhysics(float h, float throttle, float brake, float ste
 
     vx += ax * h; vz += az * h; r += rDot * h;
     r = ClampF(r, -1.8f, 1.8f);
+    vx = ClampF(vx, -11.0f, ESC_TOP_SPEED); // 120 mph forward, slow reverse
     if (fabsf(vx) < 0.08f && fabsf(vz) < 0.08f && throttle <= 0.0f && brake <= 0.0f && fabsf(r) < 0.05f)
         vx = vz = r = 0.0f;
 
@@ -5527,19 +5730,11 @@ static void StepEscapeBusPhysics(float h, float throttle, float brake, float ste
 
     // World limits and solid buildings on the way and in town.
     if (gBusX < -82.0f) { gBusX = -82.0f; if (gBusVelX < 0.0f) gBusVelX = 0.0f; }
-    if (gBusX > 214.0f) { gBusX = 214.0f; if (gBusVelX > 0.0f) gBusVelX = 0.0f; }
+    if (gBusX > ESC_TOWN_X + 30.0f) { gBusX = ESC_TOWN_X + 30.0f; if (gBusVelX > 0.0f) gBusVelX = 0.0f; }
     if (gBusZ < -62.0f) { gBusZ = -62.0f; if (gBusVelZ < 0.0f) gBusVelZ = 0.0f; }
     if (gBusZ > 62.0f) { gBusZ = 62.0f; if (gBusVelZ > 0.0f) gBusVelZ = 0.0f; }
-    ResolveBusRect(8.55f, 35.45f, -22.45f, -1.65f, 2.5f);                      // slaughterhouse
-    ResolveBusRect(-18.95f, -9.05f, 4.2f, 13.85f, 2.5f);                        // farmhouse
-    ResolveBusRect(TOWN_GATE_X + 2.0f, TOWN_GATE_X + 10.0f, 15.5f, 20.5f, 2.2f);
-    ResolveBusRect(TOWN_GATE_X + 12.0f, TOWN_GATE_X + 20.0f, 16.0f, 21.0f, 2.2f);
-    ResolveBusRect(TOWN_GATE_X + 2.5f, TOWN_GATE_X + 11.5f, 33.5f, 38.5f, 2.2f);
-    ResolveBusRect(TOWN_GATE_X + 14.5f, TOWN_GATE_X + 21.5f, 32.5f, 37.5f, 2.2f);
-    ResolveBusRect(74.0f, 82.0f, 40.0f, 46.0f, 2.2f);                           // red barn
-    ResolveBusRect(82.95f, 86.05f, 42.95f, 46.05f, 2.0f);                       // silo
-    ResolveBusRect(105.0f, 111.0f, 12.5f, 16.5f, 2.2f);                         // gas station store
-    ResolveBusRect(156.0f, 164.0f, 38.0f, 46.0f, 2.2f);                         // water tower
+    for (const BusRectCol &r : gBusRects) ResolveBusRect(r);
+    ResolveBusCircles();
 
     gBusPrevAx += (fxTotal - gBusPrevAx) * fminf(1.0f, h * 8.0f);
     gBusPrevAy += (fzTotal - gBusPrevAy) * fminf(1.0f, h * 8.0f);
@@ -5560,6 +5755,9 @@ static void UpdateEscapeBusPhysics(float dt)
         if (IsKeyDown(KEY_D)) steerInput += 1.0f;
     }
     bool handbrake = !arrived && IsKeyDown(KEY_SPACE);
+    if (gBusWrecked) { throttle = 0.0f; brake = 1.0f; handbrake = false; }
+    if (gBusCrashCd > 0.0f) gBusCrashCd -= dt;
+    if (gBusWrecked && IsKeyPressed(KEY_R)) { RestartEscapeBus(); return; }
     // Driver can look around the cockpit with the mouse while the bus keeps its heading.
     // Pointer lock can report one huge jump when it engages: skip that so the view stays level.
     Vector2 md = GetMouseDelta();
@@ -5761,7 +5959,7 @@ static void UpdateWeatherAndAudio(float dt)
         else if (gEscapePhase == 2) drive = fmaxf(0.0f, 0.4f * (1.0f - gEscapeFade));
         engineT = 0.85f * drive;
         gSynth.enginePitch = 0.72f + 0.22f * drive + 0.035f * sinf(gBusT * 5.3f);
-        windT = 0.20f;
+        windT = 0.20f + ((gEscapePhase == 1) ? 0.50f * Clamp01(fabsf(gBusDriveSpeed) / ESC_TOP_SPEED) : 0.0f);
     }
     else if (gState == ST_WIN) { windT = 0.0f; }
     gSynth.engineTarget = engineT;
@@ -5967,8 +6165,8 @@ static void UpdateCameraAndEnv(float dt)
     }
     else if (gState == ST_ESCAPE)
     {
-        // Cold morning mist outside as the bus pulls away: light enough to see the road ahead.
-        gEnv.fog = fogMist; gEnv.fogDensity = 0.022f; gEnv.wetness = 0.78f; gEnv.beaconPower = 0.15f;
+        // Cold morning mist outside as the bus pulls away: light enough to see the road ahead at speed.
+        gEnv.fog = fogMist; gEnv.fogDensity = (gEscapePhase == 0) ? 0.022f : 0.0042f; gEnv.wetness = 0.78f; gEnv.beaconPower = 0.15f;
         gEnv.sunColor = V3(0.80f, 0.78f, 0.74f); gEnv.ambient = V3(0.48f, 0.47f, 0.45f);
         gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
     }
@@ -7267,15 +7465,42 @@ static void DrawEscapeOverlay()
     {
         if (gEscapePhase == 2) DrawPromptStrip("YOU MADE IT TO TOWN", 18.0f, Col(244, 232, 212, 245));
         else DrawPromptStrip("STEAL THE SCHOOL BUS AND DRIVE TO TOWN", 18.0f, Col(244, 232, 212, 245));
-        char sp[48], td[48];
+        char sp[48], td[48], st[64];
         float mph = fabsf(gBusDriveSpeed) * 2.23694f;
+        if (mph > 120.0f) mph = 120.0f;
         snprintf(sp, sizeof(sp), "SPEED %d MPH", (int)roundf(mph));
         DrawBlockRaw(sp, gUiX + 24.0f * s, gUiY + 72.0f * s, 2.7f * s, Col(240, 228, 208, 235), Col(20, 14, 10, 210), 2.0f * s);
-        float dist = fmaxf(0.0f, ESC_TOWN_X - gBusX);
-        snprintf(td, sizeof(td), "TOWN %d M", (int)ceilf(dist));
+        Color hpCol = (gBusHp > 60.0f) ? Col(196, 210, 178, 235) : ((gBusHp > 25.0f) ? Col(246, 206, 120, 238) : Col(246, 120, 96, 240));
+        snprintf(st, sizeof(st), "TOP 120 MPH  BUS %d%%", (int)ceilf(gBusHp));
+        DrawBlockRaw(st, gUiX + 26.0f * s, gUiY + 108.0f * s, 1.85f * s, hpCol, Col(20, 14, 10, 200), 1.6f * s);
+        float frac = ClampF((gBusX - BUS_PARKED.x) / (ESC_TOWN_X - BUS_PARKED.x), 0.0f, 1.0f);
+        float miles = (1.0f - frac) * ESC_TOTAL_MI;
+        if (miles < 0.05f) miles = 0.0f;
+        snprintf(td, sizeof(td), "TOWN %.1f MI", miles);
         float tw = BlockWidth(td, 2.7f * s);
         Color tcol = (gEscapePhase == 2) ? Col(146, 206, 128, 240) : Col(240, 228, 208, 235);
         DrawBlockRaw(td, gUiX + gW - 24.0f * s - tw, gUiY + 72.0f * s, 2.7f * s, tcol, Col(20, 14, 10, 210), 2.0f * s);
+        // Route map strip: 20 miles at the start, TOWN at the right end, with the bus marker.
+        {
+            float bx0 = gUiX + gW * 0.5f - 200.0f * s, bx1 = gUiX + gW * 0.5f + 200.0f * s;
+            float by = gUiY + 86.0f * s;
+            DrawRectangle((int)(bx0 - 5.0f * s), (int)(by - 5.0f * s), (int)((bx1 - bx0) + 10.0f * s), (int)(20.0f * s), Col(20, 14, 10, 205));
+            DrawRectangle((int)bx0, (int)by, (int)(bx1 - bx0), (int)(10.0f * s), Col(78, 64, 50, 230));
+            DrawRectangle((int)bx0, (int)by, (int)((bx1 - bx0) * frac), (int)(10.0f * s), Col(214, 186, 124, 235));
+            for (int k = 1; k < 4; k++)
+                DrawRectangle((int)(bx0 + (bx1 - bx0) * (float)k * 0.25f) - (int)(1.0f * s), (int)by, (int)(2.0f * s), (int)(10.0f * s), Col(40, 32, 24, 220));
+            float mkx = bx0 + (bx1 - bx0) * frac;
+            DrawRectangle((int)(mkx - 5.0f * s), (int)(by - 4.0f * s), (int)(10.0f * s), (int)(18.0f * s), Col(246, 232, 206, 250));
+            DrawBlockRaw("20 MI", bx0 - 5.0f * s, by + 13.0f * s, 1.55f * s, Col(214, 198, 170, 225), Color{0, 0, 0, 0}, 0.0f);
+            float townW = BlockWidth("TOWN", 1.55f * s);
+            DrawBlockRaw("TOWN", bx1 + 5.0f * s - townW, by + 13.0f * s, 1.55f * s, Col(214, 198, 170, 225), Color{0, 0, 0, 0}, 0.0f);
+        }
+        if (gBusWrecked)
+        {
+            const char *wt = "BUS WRECKED - PRESS R TO RESTART THE DRIVE";
+            float wpx = 3.2f * s, ww = BlockWidth(wt, wpx);
+            DrawBlockRaw(wt, gUiX + gW * 0.5f - ww * 0.5f, gUiY + 300.0f * s, wpx, Col(255, 128, 100, 255), Col(22, 8, 6, 235), 2.6f * s);
+        }
         if (gEscapePhase == 1) DrawPromptStrip("W / S DRIVE / A / D STEER / SPACE BRAKE", 650.0f, Col(226, 208, 178, 235));
     }
     if (gEscapeFade > 0.001f)
