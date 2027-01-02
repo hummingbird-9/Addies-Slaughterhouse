@@ -1,4 +1,3 @@
-// HummingbirdSRC - arrow-key dialogue controller
 #pragma once
 #include <functional>
 #include <string>
@@ -6,11 +5,9 @@
 
 namespace hb {
 
-class InputManager;
-
 struct DialogueChoice {
     std::string text;
-    int next = -1; // node index to open, or -1 to close the dialogue
+    int next = -1; // node index to open, or -1 to close
 };
 
 struct DialogueNode {
@@ -19,34 +16,34 @@ struct DialogueNode {
     std::vector<DialogueChoice> choices;
 };
 
-// Keyboard/pointer-lock behaviour:
-//  - OpenText() exits pointer lock and disables gameplay input.
-//  - ArrowUp / ArrowDown (and W / S) move the selection and toggle the
-//    `.active` + `.selected` CSS classes on the choice buttons.
-//  - Enter confirms the selected choice (or closes a reply with no choices).
-//  - Close() re-enables input and requests pointer lock again.
-// Choice buttons are also clickable while the pointer is free.
+// Non-blocking conversation panel. The player keeps walking and looking around
+// while it is open; nothing is done to pointer lock or movement keys.
+//  - Choice lists: number keys 1..9 pick immediately, Up/Down + Enter/E confirms.
+//  - Replies without choices and auto lines: E or Enter dismisses.
+//  - OpenLine() shows a timed subtitle line (radio chatter, PA announcements).
 class DialogueSystem {
 public:
-    void Init(InputManager* input = nullptr);
+    void Init();
     void Shutdown();
 
     void SetNodes(std::vector<DialogueNode> nodes, int startIndex = 0);
     void OpenNode(int index);
     void OpenText(const std::string& speaker, const std::string& text,
-                  const std::vector<DialogueChoice>& choices = std::vector<DialogueChoice>(),
-                  bool allowCloseOnEnter = true);
+                  const std::vector<DialogueChoice>& choices = std::vector<DialogueChoice>());
+    void OpenLine(const std::string& speaker, const std::string& text, float seconds);
     void Close();
 
-    // Called from the InputManager key interceptor on every keydown.
+    void Update(float dt);
     bool HandleKey(const std::string& key);
-    // Picks up clicks on DOM choice buttons; call once per frame.
-    void Update();
 
-    bool IsOpen() const { return open_; }
+    bool IsOpen() const { return mode_ != Closed; }
+    bool IsAsking() const { return mode_ == Asking; }
+    bool IsAuto() const { return mode_ == Auto; }
     int SelectedIndex() const { return selected_; }
+    int ChoiceCount() const { return (int)choices_.size(); }
     int CurrentNode() const { return currentNode_; }
-    const std::vector<DialogueChoice>& Choices() const { return choices_; }
+    const std::string& Speaker() const { return speaker_; }
+    const std::string& Text() const { return text_; }
 
     void Select(int index);
     void Confirm();
@@ -57,7 +54,8 @@ public:
     void SetOnMove(std::function<void()> fn) { onMove_ = std::move(fn); }
 
 private:
-    InputManager* input_ = nullptr;
+    enum Mode { Closed, Asking, Reply, Auto };
+
     std::vector<DialogueNode> nodes_;
     int startIndex_ = 0;
     int currentNode_ = -1;
@@ -65,8 +63,8 @@ private:
     std::string text_;
     std::vector<DialogueChoice> choices_;
     int selected_ = 0;
-    bool open_ = false;
-    bool allowEnterClose_ = true;
+    Mode mode_ = Closed;
+    float autoTimer_ = 0.0f;
     std::function<void(int, const DialogueChoice&)> onSelect_;
     std::function<void()> onClose_;
     std::function<void()> onOpen_;

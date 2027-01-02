@@ -297,28 +297,49 @@ const Texture* ProceduralTextures::MakeSign(const std::string& text, int width, 
             rgba[i + 3] = 255;
         }
     }
+    // Signs can span several lines with '\n'; every line is centred on its own.
+    std::vector<std::string> lines;
+    size_t lineStart = 0;
+    while (true) {
+        size_t nl = text.find('\n', lineStart);
+        if (nl == std::string::npos) {
+            lines.push_back(text.substr(lineStart));
+            break;
+        }
+        lines.push_back(text.substr(lineStart, nl - lineStart));
+        lineStart = nl + 1;
+    }
+    int longest = 0;
+    for (const auto& l : lines) longest = std::max(longest, (int)l.size());
+    const int lineCount = (int)lines.size();
+    const int linePitch = 10; // 7 font rows + 3 rows of leading
     int scale = 1;
-    if (!text.empty()) {
+    if (longest > 0) {
         int maxW = width - 24;
         int maxH = height - 20;
-        int sx = maxW / ((int)text.size() * 6 - 1);
-        int sy = maxH / 7;
+        int sx = maxW / (longest * 6 - 1);
+        int sy = maxH / (lineCount * 7 + (lineCount - 1) * 3);
         scale = std::max(1, std::min(sx, sy));
     }
-    int tw = PixelFont::MeasureWidth(text, scale);
-    int th = PixelFont::MeasureHeight(scale);
-    int tx = (width - tw) / 2;
-    int ty = (height - th) / 2;
+    int blockH = (lineCount * 7 + (lineCount - 1) * 3) * scale;
+    int top = (height - blockH) / 2;
+    auto drawBlock = [&](int ox, int oy, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+        for (int li = 0; li < lineCount; ++li) {
+            int lw = PixelFont::MeasureWidth(lines[(size_t)li], scale);
+            PixelFont::DrawText(rgba, width, height, (width - lw) / 2 + ox, top + li * linePitch * scale + oy, scale,
+                                lines[(size_t)li], r, g, b, a);
+        }
+    };
     // Soft glow halo.
     int glowA = (int)(255.0f * Clampf(glowStrength, 0.0f, 1.0f));
     uint8_t gr = Byte(glowColor.x), gg = Byte(glowColor.y), gb = Byte(glowColor.z);
     for (int oy = -2; oy <= 2; oy += 2) {
         for (int ox = -2; ox <= 2; ox += 2) {
             if (ox == 0 && oy == 0) continue;
-            PixelFont::DrawText(rgba, width, height, tx + ox, ty + oy, scale, text, gr, gg, gb, (uint8_t)(glowA / 2));
+            drawBlock(ox, oy, gr, gg, gb, (uint8_t)(glowA / 2));
         }
     }
-    PixelFont::DrawText(rgba, width, height, tx, ty, scale, text, Byte(fgColor.x), Byte(fgColor.y), Byte(fgColor.z), 255);
+    drawBlock(0, 0, Byte(fgColor.x), Byte(fgColor.y), Byte(fgColor.z), 255);
     return renderer_.CreateTextureRGBA(width, height, rgba.data(), true, false, true, false, true);
 }
 

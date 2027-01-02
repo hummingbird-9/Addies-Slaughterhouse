@@ -63,6 +63,12 @@ struct Vec3 {
 inline Vec3 operator*(float s, const Vec3& v) { return v * s; }
 inline Vec3 Lerp(const Vec3& a, const Vec3& b, float t) { return a + (b - a) * t; }
 
+struct Quat {
+    float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
+    Quat() = default;
+    Quat(float x_, float y_, float z_, float w_) : x(x_), y(y_), z(z_), w(w_) {}
+};
+
 // Column-major 4x4 matrix (OpenGL convention): m[col * 4 + row].
 struct Mat4 {
     float m[16];

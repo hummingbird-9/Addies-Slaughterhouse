@@ -1,5 +1,6 @@
 // HummingbirdSRC - top-level engine facade implementation
 #include "HummingbirdEngine.hpp"
+#include "ui/Theme.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -13,9 +14,14 @@ bool HummingbirdEngine::Init(const EngineConfig& config) {
     canvasSelector_ = config.canvasSelector ? config.canvasSelector : "#canvas";
     if (!renderer_.Init(canvasSelector_.c_str())) return false;
     HandleResize(true);
+    Theme::Apply();
     if (!input_.Init(canvasSelector_.c_str())) return false;
-    input_.SetKeyInterceptor([this](const std::string& key) { return dialogue_.HandleKey(key); });
-    dialogue_.Init(&input_);
+    dialogue_.Init();
+    menu_.Init(&input_);
+    input_.SetKeyInterceptor([this](const std::string& key) {
+        if (menu_.HandleKey(key)) return true;
+        return dialogue_.HandleKey(key);
+    });
     if (config.enableAudio) audio_.Init();
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, this, EM_TRUE, OnResize);
     return true;

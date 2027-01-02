@@ -1,11 +1,16 @@
 // HummingbirdSRC - umbrella header
 #pragma once
 #include "HummingbirdEngine.hpp"
+#include "anim/Animator.hpp"
 #include "audio/SpatialAudio.hpp"
 #include "core/ECS.hpp"
+#include "core/Easing.hpp"
 #include "core/InputManager.hpp"
+#include "core/Json.hpp"
 #include "core/Math.hpp"
-#include "loaders/SpriteTo3DMesh.hpp"
+#include "gameplay/CharacterBody.hpp"
+#include "gameplay/VehicleBody.hpp"
+#include "loaders/GlbLoader.hpp"
 #include "physics/Collision.hpp"
 #include "physics/Raycast.hpp"
 #include "renderer/MeshBuilder.hpp"
@@ -16,3 +21,5 @@
 #include "ui/DialogueSystem.hpp"
 #include "ui/Dom.hpp"
 #include "ui/Hud.hpp"
+#include "ui/Menu.hpp"
+#include "ui/Theme.hpp"

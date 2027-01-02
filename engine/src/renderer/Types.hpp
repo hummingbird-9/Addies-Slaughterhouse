@@ -48,6 +48,8 @@ public:
     ~Mesh();
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
+    Mesh(Mesh&& other) noexcept;
+    Mesh& operator=(Mesh&& other) noexcept;
 
     void Upload(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
     void Draw() const;

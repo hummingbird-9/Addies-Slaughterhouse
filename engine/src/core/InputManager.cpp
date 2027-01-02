@@ -59,8 +59,7 @@ bool InputManager::OnKeyDown(int /*eventType*/, const EmscriptenKeyboardEvent* e
     self->down_.insert(key);
     if (!e->repeat) self->pressed_.insert(key);
     // Keep the page from scrolling on gameplay keys.
-    if (key == " " || key == "arrowup" || key == "arrowdown" || key == "arrowleft" || key == "arrowright" ||
-        key == "tab") {
+    if (key == " " || key == "arrowup" || key == "arrowdown" || key == "arrowleft" || key == "arrowright") {
         return true;
     }
     return false;

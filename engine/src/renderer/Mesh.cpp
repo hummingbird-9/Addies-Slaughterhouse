@@ -11,6 +11,30 @@ namespace hb {
 
 Mesh::~Mesh() { Release(); }
 
+Mesh::Mesh(Mesh&& other) noexcept {
+    vao_ = other.vao_;
+    vbo_ = other.vbo_;
+    ebo_ = other.ebo_;
+    indexCount_ = other.indexCount_;
+    vertexCount_ = other.vertexCount_;
+    other.vao_ = other.vbo_ = other.ebo_ = 0;
+    other.indexCount_ = other.vertexCount_ = 0;
+}
+
+Mesh& Mesh::operator=(Mesh&& other) noexcept {
+    if (this != &other) {
+        Release();
+        vao_ = other.vao_;
+        vbo_ = other.vbo_;
+        ebo_ = other.ebo_;
+        indexCount_ = other.indexCount_;
+        vertexCount_ = other.vertexCount_;
+        other.vao_ = other.vbo_ = other.ebo_ = 0;
+        other.indexCount_ = other.vertexCount_ = 0;
+    }
+    return *this;
+}
+
 void Mesh::Release() {
     if (ebo_) glDeleteBuffers(1, &ebo_);
     if (vbo_) glDeleteBuffers(1, &vbo_);

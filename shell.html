@@ -10,14 +10,14 @@
   #canvas { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; background: #050302; outline: none; cursor: crosshair; }
   #loading {
     position: fixed; inset: 0; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center;
-    color: #d8c8a8; font: 700 20px "Courier New", Courier, monospace; letter-spacing: 4px; text-align: center;
+    color: #d8c8a8; background: #0a0705; font: 700 20px Georgia, "Times New Roman", serif; letter-spacing: 5px; text-align: center;
     text-shadow: 2px 2px 0 #1b120b; transition: opacity .4s;
   }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-<div id="loading">LOADING THE FARM...</div>
+<div id="loading">BUS 14 IS ON ITS WAY...</div>
 <script>
   var Module = {
     canvas: (function () { return document.getElementById('canvas'); })(),

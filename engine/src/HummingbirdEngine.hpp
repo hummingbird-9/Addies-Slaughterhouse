@@ -1,12 +1,10 @@
-// HummingbirdSRC - top-level engine facade
-// Owns the WebGL2 renderer, input, dialogue, spatial audio and ECS, and runs
-// the browser main loop (requestAnimationFrame via Emscripten).
 #pragma once
 #include "audio/SpatialAudio.hpp"
 #include "core/ECS.hpp"
 #include "core/InputManager.hpp"
 #include "renderer/WebGL3DRenderer.hpp"
 #include "ui/DialogueSystem.hpp"
+#include "ui/Menu.hpp"
 #include <emscripten/html5.h>
 #include <functional>
 #include <string>
@@ -30,6 +28,7 @@ public:
     WebGL3DRenderer& Renderer() { return renderer_; }
     InputManager& Input() { return input_; }
     DialogueSystem& Dialogue() { return dialogue_; }
+    Menu& Menus() { return menu_; }
     SpatialAudio& Audio() { return audio_; }
     ECS::Registry& Entities() { return ecs_; }
     const std::string& CanvasSelector() const { return canvasSelector_; }
@@ -49,6 +48,7 @@ private:
     WebGL3DRenderer renderer_;
     InputManager input_;
     DialogueSystem dialogue_;
+    hb::Menu menu_;
     SpatialAudio audio_;
     ECS::Registry ecs_;
     std::function<void(float)> update_;

@@ -34,8 +34,20 @@ void main() {
     vec3 color = scene * ao;
 
     float depth = texture(uDepth, vUv).r;
-    if (uFogEnabled == 0 || depth >= 0.99999) {
+    if (uFogEnabled == 0) {
         fragColor = vec4(color, 1.0);
+        return;
+    }
+    if (depth >= 0.99999) {
+        // Open sky: continue the distant fog colour upward so outdoor scenes read as overcast.
+        vec4 skyClip = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+        vec4 skyView = uInvProj * skyClip;
+        skyView /= skyView.w;
+        vec3 skyWorld = (uInvView * vec4(skyView.xyz, 1.0)).xyz;
+        vec3 skyDir = normalize(skyWorld - uCamPos);
+        float skyPhase = pow(max(dot(skyDir, normalize(uFogLightDir)), 0.0), uFogScatterPower) * 0.7 + 0.10;
+        vec3 skyRadiance = uFogColor + uFogLightColor * skyPhase;
+        fragColor = vec4(skyRadiance * mix(0.93, 1.22, smoothstep(-0.05, 0.60, skyDir.y)), 1.0);
         return;
     }
 

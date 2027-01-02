@@ -1,83 +1,113 @@
-// HummingbirdSRC - HUD overlay
 #include "Hud.hpp"
 #include "Dom.hpp"
+#include "../core/Math.hpp"
 #include <emscripten.h>
 
 EM_JS(void, hb_hud_ensure_dom, (), {
     if (typeof document === 'undefined' || !document.body) return;
-    if (!document.getElementById('hb-hud-style')) {
-        const st = document.createElement('style');
-        st.id = 'hb-hud-style';
-        st.textContent =
-            '.hb-hidden{display:none !important;}' +
-            '#hb-hud{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:10;' +
-            'font-family:"Courier New",Courier,monospace;color:#efe2c6;user-select:none;-webkit-user-select:none;overflow:hidden;}' +
-            '#hb-hud-title{position:absolute;left:22px;top:18px;line-height:1;}' +
-            '#hb-hud-title-main{display:block;font-weight:700;font-size:20px;letter-spacing:4px;color:#f4e8cd;text-shadow:2px 2px 0 #1b120b;}' +
-            '#hb-hud-title-sub{display:block;margin-top:5px;font-size:11px;letter-spacing:3px;color:#e25b32;text-shadow:1px 1px 0 #1b120b;}' +
-            '#hb-hud-crosshair{position:absolute;left:50%;top:50%;width:6px;height:6px;margin-left:-3px;margin-top:-3px;' +
-            'background:#f4e8cd;border:1px solid #120c08;opacity:.9;box-shadow:0 0 0 2px rgba(0,0,0,.35);}' +
-            '#hb-hud-prompt{position:absolute;left:50%;top:61%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;' +
-            'background:rgba(12,8,6,.84);border:2px solid #e0c48a;border-radius:0;padding:8px 14px;font-size:14px;font-weight:700;' +
-            'letter-spacing:2px;color:#f4e8cd;text-shadow:1px 1px 0 #000;white-space:nowrap;}' +
-            '#hb-hud-prompt .hb-key{display:inline-block;background:#ffcf4a;color:#1a1208;padding:1px 7px;border:2px solid #fff2c0;' +
-            'border-radius:0;text-shadow:none;}' +
-            '#hb-hud-hint{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:11px;letter-spacing:1px;' +
-            'color:#c9b894;text-shadow:1px 1px 0 #000;padding:0 10px;}' +
-            '#hb-hud-lock{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);background:rgba(10,7,5,.84);' +
-            'border:2px solid #e0c48a;border-radius:0;padding:8px 16px;font-size:13px;font-weight:700;letter-spacing:2px;' +
-            'color:#ffcf4a;text-shadow:1px 1px 0 #000;white-space:nowrap;}' +
-            '#hb-hud-stats{position:absolute;right:16px;top:16px;font-size:10px;letter-spacing:1px;color:#8f7f66;text-align:right;line-height:1.5;}';
-        document.head.appendChild(st);
+    if (!document.getElementById('hb-hud')) {
+        const hud = document.createElement('div');
+        hud.id = 'hb-hud';
+        hud.innerHTML =
+            '<div id="hb-hud-objective" class="hb-hidden"><span id="hb-hud-objective-tag"></span>' +
+            '<span id="hb-hud-objective-text"></span></div>' +
+            '<div id="hb-hud-crosshair"></div>' +
+            '<div id="hb-hud-prompt" class="hb-hidden">' +
+            '<span class="hb-pair"><span class="hb-key" id="hb-hud-prompt-key">E</span>' +
+            '<span class="hb-plabel" id="hb-hud-prompt-text">TALK</span></span>' +
+            '<span class="hb-pair hb-hidden" id="hb-hud-prompt-second"><span class="hb-key" id="hb-hud-prompt-key2">F</span>' +
+            '<span class="hb-plabel" id="hb-hud-prompt-text2"></span></span></div>' +
+            '<div id="hb-hud-stats"></div>';
+        document.body.appendChild(hud);
     }
-    if (document.getElementById('hb-hud')) return;
-    const hud = document.createElement('div');
-    hud.id = 'hb-hud';
-    hud.innerHTML =
-        '<div id="hb-hud-title"><span id="hb-hud-title-main"></span><span id="hb-hud-title-sub"></span></div>' +
-        '<div id="hb-hud-crosshair"></div>' +
-        '<div id="hb-hud-prompt" class="hb-hidden"><span class="hb-key" id="hb-hud-prompt-key">E</span>' +
-        '<span id="hb-hud-prompt-text">TALK</span></div>' +
-        '<div id="hb-hud-hint" class="hb-hidden"></div>' +
-        '<div id="hb-hud-lock" class="hb-hidden"></div>' +
-        '<div id="hb-hud-stats"></div>';
-    document.body.appendChild(hud);
+    if (!document.getElementById('hb-fade')) {
+        const fade = document.createElement('div');
+        fade.id = 'hb-fade';
+        fade.innerHTML = '<div id="hb-fade-label"></div>';
+        document.body.appendChild(fade);
+    }
+    if (!document.getElementById('hb-shout')) {
+        const shout = document.createElement('div');
+        shout.id = 'hb-shout';
+        document.body.appendChild(shout);
+    }
+});
+
+EM_JS(void, hb_hud_set_fade, (float alpha, const char* label), {
+    const fade = document.getElementById('hb-fade');
+    if (!fade) return;
+    fade.style.opacity = String(alpha);
+    const lab = document.getElementById('hb-fade-label');
+    if (lab) {
+        lab.textContent = UTF8ToString(label);
+        lab.style.opacity = alpha > 0.35 ? '1' : '0';
+    }
+});
+
+EM_JS(void, hb_hud_set_shout, (const char* text, float xPercent, float yPercent, float scale), {
+    const el = document.getElementById('hb-shout');
+    if (!el) return;
+    el.textContent = UTF8ToString(text);
+    el.style.left = String(xPercent) + '%';
+    el.style.top = String(yPercent) + '%';
+    el.style.transform = 'translate(-50%,-50%) rotate(-6deg) scale(' + String(scale) + ')';
+    el.classList.add('show');
+});
+
+EM_JS(void, hb_hud_clear_shout, (), {
+    const el = document.getElementById('hb-shout');
+    if (el) {
+        el.classList.remove('show');
+        el.textContent = '';
+    }
 });
 
 namespace hb {
 
 void Hud::Init() {
     hb_hud_ensure_dom();
-    SetPrompt(false, "");
-    SetHint(false, "");
-    SetLockHint(false, "");
-    SetCrosshair(true);
+    SetObjective("", "");
+    SetPrompt(false, "E", "");
+    SetCrosshair(false);
+    SetFade(0.0f, "");
+    ClearShout();
 }
 
-void Hud::SetTitle(const std::string& title, const std::string& subtitle) {
-    Dom::SetText("hb-hud-title-main", title);
-    Dom::SetText("hb-hud-title-sub", subtitle);
+void Hud::SetObjective(const std::string& tag, const std::string& text) {
+    if (text.empty()) {
+        Dom::SetVisible("hb-hud-objective", false);
+        return;
+    }
+    Dom::SetText("hb-hud-objective-tag", tag);
+    Dom::SetText("hb-hud-objective-text", text);
+    Dom::SetVisible("hb-hud-objective", true);
 }
 
-void Hud::SetPrompt(bool visible, const std::string& text, const std::string& key) {
+void Hud::SetPrompt(bool visible, const std::string& key, const std::string& label, const std::string& key2,
+                    const std::string& label2) {
     if (visible) {
         Dom::SetText("hb-hud-prompt-key", key);
-        Dom::SetText("hb-hud-prompt-text", text);
+        Dom::SetText("hb-hud-prompt-text", label);
+        if (!key2.empty()) {
+            Dom::SetText("hb-hud-prompt-key2", key2);
+            Dom::SetText("hb-hud-prompt-text2", label2);
+        }
+        Dom::SetVisible("hb-hud-prompt-second", !key2.empty());
     }
     Dom::SetVisible("hb-hud-prompt", visible);
 }
 
-void Hud::SetHint(bool visible, const std::string& text) {
-    if (visible) Dom::SetText("hb-hud-hint", text);
-    Dom::SetVisible("hb-hud-hint", visible);
-}
-
-void Hud::SetLockHint(bool visible, const std::string& text) {
-    if (visible) Dom::SetText("hb-hud-lock", text);
-    Dom::SetVisible("hb-hud-lock", visible);
-}
-
 void Hud::SetCrosshair(bool visible) { Dom::SetVisible("hb-hud-crosshair", visible); }
+
+void Hud::SetFade(float alpha, const std::string& label) { hb_hud_set_fade(Clampf(alpha, 0.0f, 1.0f), label.c_str()); }
+
+void Hud::SetShout(const std::string& text, float ndcX, float ndcY, float scale) {
+    float px = (ndcX * 0.5f + 0.5f) * 100.0f;
+    float py = (1.0f - (ndcY * 0.5f + 0.5f)) * 100.0f;
+    hb_hud_set_shout(text.c_str(), px, py, scale);
+}
+
+void Hud::ClearShout() { hb_hud_clear_shout(); }
 
 void Hud::SetStats(const std::string& text) { Dom::SetText("hb-hud-stats", text); }
 

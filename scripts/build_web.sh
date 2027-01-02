@@ -13,10 +13,11 @@ fi
 python3 engine/scripts/embed_shaders.py
 
 ENGINE_SRC=$(find engine/src -name '*.cpp' | sort)
+GAME_SRC=$(find src/game -name '*.cpp' | sort)
 
 em++ -std=c++17 -O2 \
   -I engine/src \
-  src/main.cpp src/game/Level.cpp src/game/Player.cpp \
+  src/main.cpp $GAME_SRC \
   $ENGINE_SRC \
   -o index.html \
   --shell-file shell.html \
@@ -26,5 +27,8 @@ em++ -std=c++17 -O2 \
   -sENVIRONMENT=web \
   -sASSERTIONS=0 \
   -sEXPORTED_FUNCTIONS='["_main"]' \
-  -sEXPORTED_RUNTIME_METHODS='["UTF8ToString"]' \
+  -sEXPORTED_RUNTIME_METHODS='["UTF8ToString","stringToUTF8","stringToNewUTF8"]' \
   --preload-file assets
+
+mkdir -p build_tmp/web
+cp index.html index.js index.wasm index.data build_tmp/web/
