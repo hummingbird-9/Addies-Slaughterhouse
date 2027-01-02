@@ -1188,14 +1188,15 @@ struct MeshBuilder
 static Shader gWorldShader;
 static Texture2D gWhiteTex, gGrassTex, gDirtTex, gWoodTex, gConcreteTex, gMetalTex;
 static RenderTexture2D gSceneRT;
-static Model gFarmModel, gFarmEmModel, gTerrainModel, gRoadModel, gVegModel, gSlaughterModel, gBusModel, gBusGlassModel, gBusEmModel, gBusWheelModel, gDoorModel, gSawModel;
+static Model gFarmModel, gFarmEmModel, gTerrainModel, gRoadModel, gVegModel, gSlaughterModel, gRouteModel, gBusModel, gBusGlassModel, gBusEmModel, gBusWheelModel, gDoorModel, gSawModel;
 static Model gDynCube, gDynCyl, gDynSphere;
-static MeshBuilder gFarmMB, gFarmEmMB, gTerrainMB, gRoadMB, gVegMB, gSlaughterMB, gBusMB, gBusGlassMB, gBusEmMB, gBusWheelMB, gDoorMB, gSawMB;
+static MeshBuilder gFarmMB, gFarmEmMB, gTerrainMB, gRoadMB, gVegMB, gSlaughterMB, gRouteMB, gBusMB, gBusGlassMB, gBusEmMB, gBusWheelMB, gDoorMB, gSawMB;
 
 static const float FLOOR_Y = 0.30f;
 static const float BARN_X0 = 9.0f, BARN_X1 = 35.0f, BARN_Z0 = -22.0f, BARN_Z1 = -2.0f;
 static const float DOOR_L = 19.0f, DOOR_R = 25.0f, DOOR_TOP = 4.75f;
 static const Vector3 BUS_PARKED = {20.0f, 0.02f, 27.0f};
+static const float TOWN_GATE_X = 186.0f; // town gate far east down the road
 
 static float TerrainH(float x, float z)
 {
@@ -1214,8 +1215,8 @@ static float TerrainH(float x, float z)
 
 static void AddTerrain(MeshBuilder &mb)
 {
-    const int NX = 96, NZ = 84;
-    const float X0 = -88.0f, X1 = 88.0f, Z0 = -76.0f, Z1 = 76.0f;
+    const int NX = 154, NZ = 84;
+    const float X0 = -88.0f, X1 = 220.0f, Z0 = -76.0f, Z1 = 76.0f;
     int base = (int)(mb.verts.size() / 3);
     for (int j = 0; j <= NZ; j++)
     {
@@ -1993,13 +1994,18 @@ static void BuildFarm()
     gRoadMB.Reset();
     gVegMB.Reset();
     gSlaughterMB.Reset();
+    gRouteMB.Reset();
     AddTerrain(gTerrainMB);
 
-    // dirt road and tire ruts (tiled dirt texture lives on the road model)
-    std::vector<Vector2> road = {{-86.0f, 27.0f}, {-40.0f, 27.0f}, {0.0f, 27.0f}, {40.0f, 27.0f}, {86.0f, 27.0f}};
+    // dirt road and tire ruts: runs all the way east to the far town
+    std::vector<Vector2> road, rutA, rutB;
+    for (float x = -86.0f; x <= 216.01f; x += 12.0f)
+    {
+        road.push_back(Vector2{x, 27.0f});
+        rutA.push_back(Vector2{x, 26.05f});
+        rutB.push_back(Vector2{x, 27.95f});
+    }
     AddRibbon(gRoadMB, road, 3.0f, Col(255, 246, 232), 0.045f);
-    std::vector<Vector2> rutA = {{-86.0f, 26.05f}, {0.0f, 26.05f}, {86.0f, 26.05f}};
-    std::vector<Vector2> rutB = {{-86.0f, 27.95f}, {0.0f, 27.95f}, {86.0f, 27.95f}};
     AddRibbon(gRoadMB, rutA, 0.34f, Col(186, 166, 148), 0.060f);
     AddRibbon(gRoadMB, rutB, 0.34f, Col(186, 166, 148), 0.060f);
     std::vector<Vector2> drive = {{24.6f, 26.6f}, {24.1f, 22.0f}, {23.1f, 17.0f}, {22.3f, 11.0f}, {22.0f, 5.0f}, {22.0f, -1.65f}};
@@ -2051,12 +2057,126 @@ static void BuildFarm()
             gVegMB.Sphere(V3(x, y + s * 0.28f, z), V3(s * 1.25f, s * 0.62f, s * 1.05f), 7, 4, ColMix(Col(150, 166, 96), Col(206, 184, 118), rr()));
     }
 
+    // ---- LONG ROAD EAST: the town is far away, with landmarks along the way ----
+    {
+        // telephone poles and wires along the south verge
+        for (int i = 0; i <= 6; i++)
+        {
+            float px = 52.0f + (float)i * 21.0f;
+            float pz = 21.3f;
+            float gy = TerrainH(px, pz);
+            gRouteMB.Cyl(V3(px, gy - 0.2f, pz), V3(px, gy + 7.4f, pz), 0.17f, 0.12f, 7, Col(62, 48, 36));
+            gRouteMB.Box(V3(px, gy + 6.8f, pz), V3(0.15f, 0.15f, 2.1f), Col(70, 54, 40));
+            for (int k = -1; k <= 1; k++)
+                gRouteMB.Cyl(V3(px, gy + 6.85f, pz + (float)k * 0.85f), V3(px, gy + 7.08f, pz + (float)k * 0.85f), 0.06f, 0.045f, 6, Col(190, 182, 162));
+            if (i > 0)
+            {
+                float qx = px - 21.0f;
+                float qy = TerrainH(qx, pz) + 7.04f;
+                for (int k = -1; k <= 1; k++)
+                    gRouteMB.Beam(V3(qx, qy, pz + (float)k * 0.85f), V3(px, gy + 7.04f, pz + (float)k * 0.85f), 0.028f, Col(40, 38, 36));
+            }
+        }
+        // fence runs on both sides of the long road
+        AddFenceLine(gRouteMB, V2(67.0f, 31.6f), V2(118.0f, 31.6f), 13, 1.12f, 121u);
+        AddFenceLine(gRouteMB, V2(132.0f, 31.6f), V2(180.0f, 31.6f), 12, 1.10f, 122u);
+        AddFenceLine(gRouteMB, V2(67.0f, 22.6f), V2(100.0f, 22.6f), 9, 1.10f, 123u);
+        AddFenceLine(gRouteMB, V2(118.0f, 22.7f), V2(150.0f, 22.7f), 8, 1.08f, 124u);
+        AddFenceLine(gRouteMB, V2(160.0f, 22.8f), V2(178.0f, 22.9f), 5, 1.08f, 125u);
+        // oak trees on the way
+        AddTree(gVegMB, V2(54.0f, 44.0f), 1.2f, 301u, false);
+        AddTree(gVegMB, V2(66.0f, 12.5f), 1.15f, 302u, true);
+        AddTree(gVegMB, V2(92.0f, 12.5f), 1.2f, 303u, false);
+        AddTree(gVegMB, V2(100.0f, 44.0f), 1.25f, 304u, false);
+        AddTree(gVegMB, V2(124.0f, 12.5f), 1.2f, 305u, false);
+        AddTree(gVegMB, V2(138.0f, 42.0f), 1.3f, 306u, false);
+        AddTree(gVegMB, V2(150.0f, 14.0f), 1.15f, 307u, true);
+        AddTree(gVegMB, V2(172.0f, 42.0f), 1.25f, 308u, false);
+        AddTree(gVegMB, V2(118.0f, 36.5f), 1.2f, 309u, false);
+        AddTree(gVegMB, V2(146.0f, 46.0f), 1.25f, 310u, true);
+        AddTree(gVegMB, V2(128.0f, 44.0f), 1.15f, 311u, false);
+        AddTree(gVegMB, V2(182.0f, 13.0f), 1.2f, 312u, false);
+        // red barn and silo
+        float by = TerrainH(78.0f, 43.0f);
+        gRouteMB.Box(V3(78.0f, by + 2.3f, 43.0f), V3(8.0f, 4.6f, 6.0f), Col(126, 38, 30));
+        gRouteMB.Box(V3(78.0f, by + 4.78f, 43.0f), V3(8.7f, 0.5f, 6.7f), Col(66, 50, 42));
+        gRouteMB.Box(V3(78.0f, by + 5.18f, 43.0f), V3(6.4f, 0.42f, 4.2f), Col(78, 60, 50));
+        gRouteMB.Box(V3(78.0f, by + 1.4f, 39.93f), V3(2.6f, 2.7f, 0.12f), Col(74, 30, 24));
+        gRouteMB.Box(V3(78.0f, by + 2.85f, 39.92f), V3(2.95f, 0.12f, 0.08f), Col(228, 220, 200));
+        for (int k = -1; k <= 1; k += 2)
+            gRouteMB.Box(V3(78.0f + (float)k * 2.55f, by + 2.7f, 39.94f), V3(0.95f, 0.95f, 0.10f), Col(46, 42, 38));
+        float sy = TerrainH(84.5f, 44.5f);
+        gRouteMB.Cyl(V3(84.5f, sy - 0.2f, 44.5f), V3(84.5f, sy + 8.2f, 44.5f), 1.55f, 1.55f, 14, Col(156, 152, 142));
+        gRouteMB.Sphere(V3(84.5f, sy + 8.2f, 44.5f), V3(1.55f, 0.75f, 1.55f), 12, 6, Col(120, 118, 112));
+        // roadside gas station and store
+        float gy0 = TerrainH(108.0f, 14.5f);
+        gRouteMB.Box(V3(108.0f, gy0 + 1.8f, 14.5f), V3(6.0f, 3.6f, 4.0f), Col(196, 188, 168));
+        gRouteMB.Box(V3(108.0f, gy0 + 3.78f, 14.5f), V3(6.5f, 0.4f, 4.5f), Col(122, 44, 34));
+        gFarmEmMB.Box(V3(108.0f, gy0 + 2.0f, 16.56f), V3(4.6f, 1.5f, 0.08f), Col(250, 214, 130));
+        gRouteMB.Box(V3(108.0f, gy0 + 1.2f, 16.60f), V3(1.1f, 2.4f, 0.10f), Col(44, 38, 32));
+        float cy0 = TerrainH(108.0f, 19.0f);
+        gRouteMB.Box(V3(108.0f, cy0 + 4.35f, 19.0f), V3(8.6f, 0.5f, 5.4f), Col(200, 196, 184));
+        gRouteMB.Box(V3(108.0f, cy0 + 4.05f, 19.0f), V3(8.8f, 0.22f, 5.6f), Col(136, 44, 34));
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                gRouteMB.Cyl(V3(108.0f + (float)sx * 3.7f, cy0 - 0.1f, 19.0f + (float)sz * 2.1f), V3(108.0f + (float)sx * 3.7f, cy0 + 4.15f, 19.0f + (float)sz * 2.1f), 0.15f, 0.15f, 8, Col(88, 86, 80));
+        for (int k = -1; k <= 1; k += 2)
+        {
+            float px = 108.0f + (float)k * 2.4f;
+            gRouteMB.Box(V3(px, cy0 + 0.9f, 19.0f), V3(0.75f, 1.7f, 0.55f), Col(196, 48, 36));
+            gFarmEmMB.Box(V3(px, cy0 + 1.4f, 19.30f), V3(0.5f, 0.32f, 0.05f), Col(250, 226, 150));
+        }
+        gRouteMB.Cyl(V3(111.6f, cy0 - 0.1f, 22.0f), V3(111.6f, cy0 + 3.4f, 22.0f), 0.10f, 0.09f, 6, Col(80, 80, 78));
+        gRouteMB.Box(V3(111.6f, cy0 + 3.9f, 22.0f), V3(0.16f, 1.3f, 1.8f), Col(196, 48, 36));
+        // water tower on the way into town
+        float wy = TerrainH(160.0f, 42.0f);
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                gRouteMB.Beam(V3(160.0f + (float)sx * 2.2f, wy, 42.0f + (float)sz * 2.2f), V3(160.0f + (float)sx * 1.3f, wy + 8.0f, 42.0f + (float)sz * 1.3f), 0.28f, Col(96, 92, 86));
+        gRouteMB.Cyl(V3(160.0f, wy + 7.6f, 42.0f), V3(160.0f, wy + 11.4f, 42.0f), 3.1f, 3.1f, 16, Col(146, 142, 130));
+        gRouteMB.Sphere(V3(160.0f, wy + 11.4f, 42.0f), V3(3.1f, 1.4f, 3.1f), 16, 6, Col(112, 108, 100));
+        gRouteMB.Box(V3(160.0f, wy + 9.6f, 42.0f + 3.12f), V3(2.2f, 0.9f, 0.08f), Col(208, 196, 160));
+        // hay bales in the fields
+        const float hb[][2] = {{64.0f, 13.5f}, {69.0f, 15.5f}, {96.0f, 40.0f}, {131.0f, 39.0f}, {142.0f, 41.0f}, {120.0f, 45.0f}, {170.0f, 14.0f}};
+        for (int i = 0; i < 7; i++)
+        {
+            float bx = hb[i][0], bz = hb[i][1];
+            float gy = TerrainH(bx, bz);
+            if (i % 2 == 0) gRouteMB.Cyl(V3(bx, gy - 0.05f, bz), V3(bx, gy + 1.45f, bz), 0.78f, 0.78f, 12, Col(188, 156, 92));
+            else gRouteMB.Cyl(V3(bx - 0.85f, gy + 0.72f, bz), V3(bx + 0.85f, gy + 0.72f, bz), 0.74f, 0.74f, 12, Col(176, 146, 86));
+        }
+        // town limit sign just before the gate
+        float sgY = TerrainH(178.0f, 22.15f);
+        gRouteMB.Cyl(V3(178.0f, sgY - 0.1f, 22.15f), V3(178.0f, sgY + 3.3f, 22.15f), 0.09f, 0.08f, 6, Col(84, 82, 78));
+        gRouteMB.Box(V3(178.0f, sgY + 3.55f, 22.15f), V3(0.14f, 1.5f, 2.0f), Col(228, 224, 210));
+        gRouteMB.Box(V3(178.0f, sgY + 3.72f, 22.23f), V3(0.10f, 0.42f, 1.45f), Col(40, 40, 44));
+        gRouteMB.Box(V3(178.0f, sgY + 3.24f, 22.23f), V3(0.10f, 0.30f, 1.0f), Col(40, 40, 44));
+        // scrub along the route
+        uint32_t st2 = 0x0BADF00Du;
+        auto rr2 = [&]() -> float { st2 ^= st2 << 13; st2 ^= st2 >> 17; st2 ^= st2 << 5; return (float)(st2 & 0xFFFF) / 65535.0f; };
+        for (int i = 0; i < 44; i++)
+        {
+            float x = 44.0f + rr2() * 136.0f;
+            float z = (i % 2 == 0) ? (-42.0f + rr2() * 28.0f) : (35.0f + rr2() * 25.0f);
+            if (x > 60.0f && x < 90.0f && z > 34.0f) continue;
+            if (x > 100.0f && x < 116.0f && z > 8.0f && z < 25.0f) continue;
+            if (x > 152.0f && x < 168.0f && z > 34.0f) continue;
+            float y = TerrainH(x, z);
+            float s = 0.35f + rr2() * 0.65f;
+            if (i % 3 == 0)
+                gVegMB.Sphere(V3(x, y + s * 0.22f, z), V3(s * 1.2f, s * 0.55f, s), 6, 4, ColMix(Col(140, 140, 132), Col(100, 98, 92), rr2()));
+            else
+                gVegMB.Sphere(V3(x, y + s * 0.28f, z), V3(s * 1.25f, s * 0.62f, s * 1.05f), 7, 4, ColMix(Col(150, 166, 96), Col(206, 184, 118), rr2()));
+        }
+    }
+
     // ---- TOWN AT THE EAST END OF THE ROAD: the school bus destination ----
     {
+        const float TX = TOWN_GATE_X;
         auto tbox = [&](float cx, float cz, float w, float d, float h, Color c) -> float
         {
             float base = TerrainH(cx, cz);
-            gFarmMB.Box(V3(cx, base + h * 0.5f, cz), V3(w, h, d), c);
+            gRouteMB.Box(V3(cx, base + h * 0.5f, cz), V3(w, h, d), c);
             return base;
         };
         auto trow = [&](float cx, float cz, int count, float step, float w, float h, float y, Color c, float faceZ)
@@ -2065,44 +2185,45 @@ static void BuildFarm()
             for (int i = 0; i < count; i++)
                 gFarmEmMB.Box(V3(cx + ((float)i - (float)(count - 1) * 0.5f) * step, base + y, faceZ), V3(w, h, 0.10f), c);
         };
-        // timber town gate across the road at x = 62
+        // timber town gate across the road
         for (int s = -1; s <= 1; s += 2)
         {
             float pz = 27.0f + (float)s * 4.9f;
-            float pb = TerrainH(62.0f, pz);
-            gFarmMB.Box(V3(62.0f, pb + 3.15f, pz), V3(0.52f, 6.3f, 0.52f), Col(86, 62, 42));
-            gFarmMB.Box(V3(62.0f, pb + 0.35f, pz), V3(0.78f, 0.70f, 0.78f), Col(104, 98, 90));
-            gFarmEmMB.Box(V3(61.68f, pb + 4.55f, pz), V3(0.10f, 0.34f, 0.34f), Col(246, 194, 88));
+            float pb = TerrainH(TX, pz);
+            gRouteMB.Box(V3(TX, pb + 3.15f, pz), V3(0.52f, 6.3f, 0.52f), Col(86, 62, 42));
+            gRouteMB.Box(V3(TX, pb + 0.35f, pz), V3(0.78f, 0.70f, 0.78f), Col(104, 98, 90));
+            gFarmEmMB.Box(V3(TX - 0.32f, pb + 4.55f, pz), V3(0.10f, 0.34f, 0.34f), Col(246, 194, 88));
         }
-        float gb = TerrainH(62.0f, 27.0f);
-        gFarmMB.Box(V3(62.0f, gb + 6.20f, 27.0f), V3(0.60f, 0.72f, 11.2f), Col(78, 54, 36));
-        gFarmMB.Box(V3(61.66f, gb + 5.15f, 27.0f), V3(0.14f, 1.28f, 6.6f), Col(96, 30, 24));
-        gFarmMB.Box(V3(61.58f, gb + 5.15f, 27.0f), V3(0.06f, 0.18f, 5.6f), Col(236, 220, 188));
+        float gb = TerrainH(TX, 27.0f);
+        gRouteMB.Box(V3(TX, gb + 6.20f, 27.0f), V3(0.60f, 0.72f, 11.2f), Col(78, 54, 36));
+        gRouteMB.Box(V3(TX - 0.34f, gb + 5.15f, 27.0f), V3(0.14f, 1.28f, 6.6f), Col(96, 30, 24));
+        gRouteMB.Box(V3(TX - 0.42f, gb + 5.15f, 27.0f), V3(0.06f, 0.18f, 5.6f), Col(236, 220, 188));
         for (int i = 0; i < 5; i++)
-            gFarmMB.Box(V3(62.0f, gb + 5.86f, 22.4f + (float)i * 2.3f), V3(0.64f, 0.22f, 0.80f), (i % 2 == 0) ? Col(228, 186, 44) : Col(34, 30, 26));
+            gRouteMB.Box(V3(TX, gb + 5.86f, 22.4f + (float)i * 2.3f), V3(0.64f, 0.22f, 0.80f), (i % 2 == 0) ? Col(228, 186, 44) : Col(34, 30, 26));
         // warm lit shop fronts on both sides of the road
-        float baseA = tbox(68.0f, 18.0f, 8.0f, 5.0f, 5.4f, Col(132, 104, 80));
-        tbox(68.0f, 18.0f, 8.6f, 5.6f, 0.42f, Col(62, 48, 40));
-        gFarmMB.Box(V3(68.0f, baseA + 1.05f, 20.56f), V3(1.25f, 2.1f, 0.12f), Col(42, 32, 26));
-        trow(68.0f, 18.0f, 3, 2.35f, 1.15f, 1.20f, 2.45f, Col(246, 198, 106), 20.60f);
-        float baseB = tbox(78.0f, 18.5f, 8.0f, 5.0f, 4.5f, Col(112, 118, 114));
-        tbox(78.0f, 18.5f, 8.6f, 5.6f, 0.38f, Col(58, 56, 54));
-        gFarmMB.Box(V3(78.0f, baseB + 1.0f, 21.06f), V3(1.2f, 2.0f, 0.12f), Col(34, 36, 38));
-        trow(78.0f, 18.5f, 3, 2.35f, 1.1f, 1.05f, 2.45f, Col(236, 190, 108), 21.10f);
-        float baseC = tbox(69.0f, 36.0f, 9.0f, 5.0f, 5.0f, Col(120, 96, 76));
-        tbox(69.0f, 36.0f, 9.6f, 5.6f, 0.40f, Col(60, 46, 38));
-        gFarmMB.Box(V3(69.0f, baseC + 1.05f, 33.44f), V3(1.25f, 2.1f, 0.12f), Col(44, 32, 24));
-        trow(69.0f, 36.0f, 4, 2.15f, 1.05f, 1.15f, 2.45f, Col(246, 198, 106), 33.40f);
-        float baseD = tbox(80.0f, 35.0f, 7.0f, 5.0f, 4.7f, Col(124, 112, 98));
-        tbox(80.0f, 35.0f, 7.6f, 5.6f, 0.38f, Col(62, 52, 44));
-        gFarmMB.Box(V3(80.0f, baseD + 1.0f, 32.44f), V3(1.15f, 2.0f, 0.12f), Col(40, 34, 28));
-        trow(80.0f, 35.0f, 3, 2.0f, 1.0f, 1.05f, 2.45f, Col(236, 190, 108), 32.40f);
+        float baseA = tbox(TX + 6.0f, 18.0f, 8.0f, 5.0f, 5.4f, Col(132, 104, 80));
+        tbox(TX + 6.0f, 18.0f, 8.6f, 5.6f, 0.42f, Col(62, 48, 40));
+        gRouteMB.Box(V3(TX + 6.0f, baseA + 1.05f, 20.56f), V3(1.25f, 2.1f, 0.12f), Col(42, 32, 26));
+        trow(TX + 6.0f, 18.0f, 3, 2.35f, 1.15f, 1.20f, 2.45f, Col(246, 198, 106), 20.60f);
+        float baseB = tbox(TX + 16.0f, 18.5f, 8.0f, 5.0f, 4.5f, Col(112, 118, 114));
+        tbox(TX + 16.0f, 18.5f, 8.6f, 5.6f, 0.38f, Col(58, 56, 54));
+        gRouteMB.Box(V3(TX + 16.0f, baseB + 1.0f, 21.06f), V3(1.2f, 2.0f, 0.12f), Col(34, 36, 38));
+        trow(TX + 16.0f, 18.5f, 3, 2.35f, 1.1f, 1.05f, 2.45f, Col(236, 190, 108), 21.10f);
+        float baseC = tbox(TX + 7.0f, 36.0f, 9.0f, 5.0f, 5.0f, Col(120, 96, 76));
+        tbox(TX + 7.0f, 36.0f, 9.6f, 5.6f, 0.40f, Col(60, 46, 38));
+        gRouteMB.Box(V3(TX + 7.0f, baseC + 1.05f, 33.44f), V3(1.25f, 2.1f, 0.12f), Col(44, 32, 24));
+        trow(TX + 7.0f, 36.0f, 4, 2.15f, 1.05f, 1.15f, 2.45f, Col(246, 198, 106), 33.40f);
+        float baseD = tbox(TX + 18.0f, 35.0f, 7.0f, 5.0f, 4.7f, Col(124, 112, 98));
+        tbox(TX + 18.0f, 35.0f, 7.6f, 5.6f, 0.38f, Col(62, 52, 44));
+        gRouteMB.Box(V3(TX + 18.0f, baseD + 1.0f, 32.44f), V3(1.15f, 2.0f, 0.12f), Col(40, 34, 28));
+        trow(TX + 18.0f, 35.0f, 3, 2.0f, 1.0f, 1.05f, 2.45f, Col(236, 190, 108), 32.40f);
     }
 
     // hazy late-afternoon sun baked into the emissive pass
     gFarmEmMB.Sphere(V3(-46.0f, 17.0f, -62.0f), V3(3.3f, 3.3f, 3.3f), 14, 8, Col(246, 154, 118));
 
     gFarmModel = gFarmMB.Build(gWorldShader, gWoodTex);
+    gRouteModel = gRouteMB.Build(gWorldShader, gWoodTex);
     gTerrainModel = gTerrainMB.Build(gWorldShader, gGrassTex);
     gRoadModel = gRoadMB.Build(gWorldShader, gDirtTex);
     gVegModel = gVegMB.Build(gWorldShader, gGrassTex);
@@ -3158,7 +3279,10 @@ static float gBusSteer = 0.0f;
 static float gBusWheelTravel[4] = {0, 0, 0, 0};
 static float gBusWheelComp[4] = {0, 0, 0, 0};
 static float gBusWheelSpin[4] = {0, 0, 0, 0};
+static float gBusRideY = 0.0f; // ground height under the bus while driving to town
+static float gBusPrevAx = 0.0f, gBusPrevAy = 0.0f; // smoothed body accelerations for weight transfer
 static float gEscapeCamYaw = 0.0f, gEscapeCamPitch = 0.0f;
+static float gEscapeLookGuard = 0.0f; // ignore pointer-lock mouse jumps right after entering the bus
 static int gEscapePhase = 0; // 0 on foot, 1 driving, 2 arrived and fading out
 static float gEscapeFade = 0.0f;
 static bool gEscapeCanEnter = false;
@@ -3241,6 +3365,7 @@ static void GoTitle()
     gBusZ = 27.0f; gBusHeading = 0.0f; gBusVelX = gBusVelZ = 0.0f; gBusYawRate = 0.0f; gBusSteer = 0.0f;
     for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; gBusWheelSpin[i] = 0.0f; }
     gEscapePhase = 0; gEscapeFade = 0.0f; gEscapeCanEnter = false; gBusDriveSpeed = 0.0f;
+    gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
     gEscapeCamYaw = 0.0f; gEscapeCamPitch = 0.0f;
     gScreenFlash = 0.0f; gCamShake = 0.0f;
     EnableCursor();
@@ -3346,6 +3471,7 @@ static Vector3 BusRootPos()
     {
         r.y += gBusSuspHeave;
         if (gState == ST_BUS && !gBusArrived) r.x += sinf(gBusT * 9.1f) * 0.006f;
+        if (gState == ST_ESCAPE) r.y += gBusRideY;
     }
     return r;
 }
@@ -3374,10 +3500,11 @@ static void DrawModelWithMatrix(Model m, Matrix mat)
 
 static Matrix BusBodyMatrix(Vector3 root)
 {
-    Matrix m = MatrixTranslate(root.x, root.y, root.z);
-    m = MatrixMultiply(m, MatrixRotateY(-gBusHeading));
+    // Matrices compose for row vectors (v' = v * A * B): tilt first, then heading, then translate.
+    Matrix m = MatrixRotateZ(gBusSuspPitch);
     m = MatrixMultiply(m, MatrixRotateX(gBusSuspRoll));
-    m = MatrixMultiply(m, MatrixRotateZ(gBusSuspPitch));
+    m = MatrixMultiply(m, MatrixRotateY(-gBusHeading));
+    m = MatrixMultiply(m, MatrixTranslate(root.x, root.y, root.z));
     return m;
 }
 
@@ -3395,12 +3522,13 @@ static void DrawBusWheels(Vector3 root)
     {
         Vector3 lp = V3(WX[i], 0.59f + gBusWheelTravel[i], WZ[i]);
         Vector3 wp = VAdd(root, BusTiltVec(lp));
-        Matrix wm = MatrixTranslate(wp.x, wp.y, wp.z);
-        wm = MatrixMultiply(wm, MatrixRotateY(-gBusHeading));
-        wm = MatrixMultiply(wm, MatrixRotateX(gBusSuspRoll));
-        wm = MatrixMultiply(wm, MatrixRotateZ(gBusSuspPitch));
+        // Spin about the axle, steer the front pair, follow the body tilt and heading, then move to wp.
+        Matrix wm = MatrixRotateZ(-gBusWheelSpin[i]);
         if (i < 2) wm = MatrixMultiply(wm, MatrixRotateY(-gBusSteer));
-        wm = MatrixMultiply(wm, MatrixRotateZ(-gBusWheelSpin[i]));
+        wm = MatrixMultiply(wm, MatrixRotateZ(gBusSuspPitch));
+        wm = MatrixMultiply(wm, MatrixRotateX(gBusSuspRoll));
+        wm = MatrixMultiply(wm, MatrixRotateY(-gBusHeading));
+        wm = MatrixMultiply(wm, MatrixTranslate(wp.x, wp.y, wp.z));
         DrawModelWithMatrix(gBusWheelModel, wm);
     }
 }
@@ -3432,6 +3560,7 @@ static void InitBusRide()
     gBusX = BUS_START_X;
     gBusZ = 27.0f; gBusHeading = 0.0f; gBusVelX = gBusVelZ = 0.0f; gBusYawRate = 0.0f; gBusSteer = 0.0f;
     gBusDriveSpeed = 0.0f;
+    gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
     for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; gBusWheelSpin[i] = 0.0f; }
     gBusArrived = false;
     gBusHornPlayed = false;
@@ -4295,9 +4424,9 @@ static float gWinTimer = 0.0f;
 
 // Survive Addie, walk to the bus, press F to get in, then drive east to town.
 static float gEscapeT = 0.0f;
-static const float ESC_TOWN_X = 62.0f;
+static const float ESC_TOWN_X = TOWN_GATE_X;
 static const float ESC_FADE_TIME = 1.6f;
-static const float ESC_TOP_SPEED = 18.0f;
+static const float ESC_TOP_SPEED = 20.0f;
 
 static void InitArenaConstants()
 {
@@ -4752,6 +4881,7 @@ static void WinGame()
     for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; gBusWheelSpin[i] = 0.0f; }
     gBusT = 0.0f;
     gBusDriveSpeed = 0.0f;
+    gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
     gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
     gBusSuspPitch = gBusSuspPitchVel = 0.0f;
     gBusSuspRoll = gBusSuspRollVel = 0.0f;
@@ -5235,7 +5365,9 @@ static void EnterEscapeBus()
     gBusHeading = 0.0f;
     gBusSteer = 0.0f; gBusYawRate = 0.0f;
     gBusVelX = 0.0f; gBusVelZ = 0.0f; gBusDriveSpeed = 0.0f;
+    gBusRideY = 0.0f; gBusPrevAx = 0.0f; gBusPrevAy = 0.0f;
     gEscapeCamYaw = 0.0f; gEscapeCamPitch = 0.0f;
+    gEscapeLookGuard = 0.25f;
     for (int i = 0; i < 4; i++) { gBusWheelTravel[i] = 0.0f; gBusWheelComp[i] = 0.0f; gBusWheelSpin[i] = 0.0f; }
     gBusSuspHeave = gBusSuspHeaveVel = 0.0f;
     gBusSuspPitch = gBusSuspPitchVel = 0.0f;
@@ -5243,22 +5375,178 @@ static void EnterEscapeBus()
     gSynth.Kick();
 }
 
+static const float BUS_WX[4] = {3.0f, 3.0f, -3.0f, -3.0f};  // FL, FR, RL, RR
+static const float BUS_WZ[4] = {-1.33f, 1.33f, -1.33f, 1.33f};
+
 static void ResolveBusRect(float x0, float x1, float z0, float z1, float margin)
 {
     float minx = x0 - margin, maxx = x1 + margin, minz = z0 - margin, maxz = z1 + margin;
     if (gBusX <= minx || gBusX >= maxx || gBusZ <= minz || gBusZ >= maxz) return;
     float dl = gBusX - minx, dr = maxx - gBusX, dtp = gBusZ - minz, db = maxz - gBusZ;
     float m = fminf(fminf(dl, dr), fminf(dtp, db));
-    if (m == dl) { gBusX = minx; if (gBusVelX > 0.0f) gBusVelX *= -0.15f; }
-    else if (m == dr) { gBusX = maxx; if (gBusVelX < 0.0f) gBusVelX *= -0.15f; }
-    else if (m == dtp) { gBusZ = minz; if (gBusVelZ > 0.0f) gBusVelZ *= -0.15f; }
-    else { gBusZ = maxz; if (gBusVelZ < 0.0f) gBusVelZ *= -0.15f; }
-    gCamShake = fmaxf(gCamShake, 0.22f * Clamp01((fabsf(gBusVelX) + fabsf(gBusVelZ)) / 9.0f));
+    if (m == dl) { gBusX = minx; if (gBusVelX > 0.0f) gBusVelX *= -0.12f; }
+    else if (m == dr) { gBusX = maxx; if (gBusVelX < 0.0f) gBusVelX *= -0.12f; }
+    else if (m == dtp) { gBusZ = minz; if (gBusVelZ > 0.0f) gBusVelZ *= -0.12f; }
+    else { gBusZ = maxz; if (gBusVelZ < 0.0f) gBusVelZ *= -0.12f; }
+    gBusYawRate *= 0.75f;
+    gCamShake = fmaxf(gCamShake, 0.22f * Clamp01(sqrtf(gBusVelX * gBusVelX + gBusVelZ * gBusVelZ) / 12.0f));
 }
 
-// Arcade-simple controls, real vehicle model: engine/brake force, speed-sensitive steering,
-// tyre grip that lets the tail slip, and four independent spring-damper wheel stations
-// that read the ground under each wheel and feed heave, pitch and roll back into the body.
+// Ground height under a wheel: the dirt road sits slightly above the flattened terrain.
+static float EscapeGroundH(float x, float z, float &roadW)
+{
+    roadW = 1.0f - SmoothStep(3.2f, 5.4f, fabsf(z - 27.0f));
+    return TerrainH(x, z) * (1.0f - 0.9f * roadW) + 0.045f * roadW + 0.02f * (1.0f - roadW);
+}
+
+// Pacejka magic formula for lateral tyre force (same shape as the reference car-physics-pacejka
+// model): peak grip then a smooth falloff as the slip angle grows. muFz is grip * wheel load.
+static float BusTyreForce(float alpha, float muFz)
+{
+    const float B = 9.0f, C = 1.65f, E = 0.97f;
+    float x = B * alpha;
+    return muFz * sinf(C * atanf(x - E * (x - atanf(x))));
+}
+
+// Real vehicle model: four wheels with slip angles and Pacejka tyre forces, load transfer,
+// friction-circle limits, rear-wheel drive, brakes and a rigid body with yaw inertia.
+// Runs in small fixed steps so it stays stable at any frame rate.
+static void StepEscapeBusPhysics(float h, float throttle, float brake, float steerInput, bool handbrake, bool arrived)
+{
+    const float G = 9.81f, HCG = 1.4f, TRACK = 2.66f, LWB = 6.0f, IZ_M = 5.5f;
+    const float ENGINE_ACCEL = 3.2f, ENGINE_POWER = 70.0f, BRAKE_DECEL = 5.5f, REV_ACCEL = 2.4f, REV_POWER = 35.0f;
+
+    float sp = sqrtf(gBusVelX * gBusVelX + gBusVelZ * gBusVelZ);
+    float steerLimit = 0.52f / (1.0f + (sp / 7.5f) * (sp / 7.5f));
+    float steerTarget = arrived ? 0.0f : steerInput * steerLimit;
+    float steerRate = (fabsf(steerTarget) > 0.001f) ? 1.6f : 2.4f;
+    gBusSteer += ClampF(steerTarget - gBusSteer, -steerRate * h, steerRate * h);
+    gBusSteer = ClampF(gBusSteer, -0.55f, 0.55f);
+
+    float ch = cosf(gBusHeading), sh = sinf(gBusHeading);
+    float vx = gBusVelX * ch + gBusVelZ * sh;    // forward speed
+    float vz = -gBusVelX * sh + gBusVelZ * ch;   // rightward slip speed
+    float r = gBusYawRate;
+
+    // Wheel loads: static split, longitudinal weight transfer and lateral load transfer.
+    float fzFront = 0.5f * G - gBusPrevAx * (HCG / LWB);
+    float fzRear  = 0.5f * G + gBusPrevAx * (HCG / LWB);
+    float latTransfer = gBusPrevAy * HCG / TRACK;
+    float fz[4];
+    fz[0] = fzFront * 0.5f + 0.45f * latTransfer * 0.5f; // FL
+    fz[1] = fzFront * 0.5f - 0.45f * latTransfer * 0.5f; // FR
+    fz[2] = fzRear * 0.5f + 0.55f * latTransfer * 0.5f;  // RL
+    fz[3] = fzRear * 0.5f - 0.55f * latTransfer * 0.5f;  // RR
+    for (int i = 0; i < 4; i++) fz[i] = fmaxf(fz[i], 0.15f * G);
+
+    // Engine and brakes.
+    float drive = 0.0f, brakeDemand = 0.0f;
+    if (!arrived)
+    {
+        if (throttle > 0.0f)
+        {
+            if (vx < -0.3f) brakeDemand = 5.0f;
+            else drive = fminf(ENGINE_ACCEL, ENGINE_POWER / fmaxf(vx, 1.5f));
+        }
+        if (brake > 0.0f)
+        {
+            if (vx > 0.3f) brakeDemand = BRAKE_DECEL;
+            else drive = -fminf(REV_ACCEL, REV_POWER / fmaxf(fabsf(vx), 1.5f));
+        }
+        if (handbrake) brakeDemand = fmaxf(brakeDemand, 3.0f);
+    }
+    else brakeDemand = 5.0f; // roll to a stop once the bus crosses the town gate
+
+    float fxTotal = 0.0f, fzTotal = 0.0f, mYaw = 0.0f;
+    float spinRate[4] = {0, 0, 0, 0};
+    float offRoad = 0.0f;
+    for (int i = 0; i < 4; i++)
+    {
+        float xi = BUS_WX[i], zi = BUS_WZ[i];
+        float delta = (i < 2) ? gBusSteer : 0.0f;
+        float u = vx - r * zi, w = vz + r * xi; // velocity at this wheel contact
+        float cd = cosf(delta), sd = sinf(delta);
+        float uW = u * cd + w * sd;             // along the wheel
+        float wW = -u * sd + w * cd;            // sideways across the wheel
+        float wx = gBusX + ch * xi - sh * zi;
+        float wz = gBusZ + sh * xi + ch * zi;
+        float roadW;
+        EscapeGroundH(wx, wz, roadW);
+        float mu = 0.92f - 0.32f * (1.0f - roadW); // grippy dirt road, loose grass off it
+        float muFz = mu * fz[i];
+        float alpha = atan2f(wW, fmaxf(fabsf(uW), 0.35f)); // tyre slip angle
+        float Fy = -BusTyreForce(alpha, muFz);
+        if (i >= 2 && handbrake) Fy *= 0.55f; // rear wheels break loose under the handbrake
+        float fxCap = sqrtf(fmaxf(0.0f, muFz * muFz - Fy * Fy)); // friction circle
+        float fxReq = 0.0f;
+        if (drive != 0.0f && i >= 2) fxReq += drive * fz[i] / (fz[2] + fz[3]); // rear-wheel drive
+        if (brakeDemand > 0.0f && fabsf(uW) > 0.05f) fxReq -= (uW > 0.0f ? 1.0f : -1.0f) * brakeDemand * fz[i] / G;
+        float Fx = ClampF(fxReq, -fxCap, fxCap);
+        float fxB = Fx * cd - Fy * sd;
+        float fzB = Fx * sd + Fy * cd;
+        fxTotal += fxB;
+        fzTotal += fzB;
+        mYaw += xi * fzB - zi * fxB;
+        spinRate[i] = uW / 0.57f;
+        offRoad += (1.0f - roadW) * 0.25f;
+    }
+
+    // Rolling resistance and aero drag.
+    float dragLong = (0.32f + 1.3f * offRoad) + 0.009f * vx * fabsf(vx);
+    if (fabsf(vx) > 0.01f) fxTotal -= (vx > 0.0f ? dragLong : -dragLong);
+    fzTotal -= vz * 0.5f;
+
+    float ax = fxTotal + r * vz;
+    float az = fzTotal - r * vx;
+    float rDot = mYaw / IZ_M;
+
+    // Low-speed blend toward the kinematic bicycle model: no tyre slip at parking speeds.
+    float spb = sqrtf(vx * vx + vz * vz);
+    if (spb < 3.0f)
+    {
+        float k = 1.0f - spb / 3.0f;
+        float rKin = vx * tanf(gBusSteer) / LWB;
+        rDot = LerpF(rDot, (rKin - r) * 8.0f, k);
+        az = LerpF(az, -vz * 8.0f, k);
+    }
+
+    vx += ax * h; vz += az * h; r += rDot * h;
+    r = ClampF(r, -1.8f, 1.8f);
+    if (fabsf(vx) < 0.08f && fabsf(vz) < 0.08f && throttle <= 0.0f && brake <= 0.0f && fabsf(r) < 0.05f)
+        vx = vz = r = 0.0f;
+
+    gBusHeading += r * h;
+    if (gBusHeading > PI_F) gBusHeading -= 2.0f * PI_F;
+    if (gBusHeading < -PI_F) gBusHeading += 2.0f * PI_F;
+    ch = cosf(gBusHeading); sh = sinf(gBusHeading);
+    gBusVelX = ch * vx - sh * vz;
+    gBusVelZ = sh * vx + ch * vz;
+    gBusYawRate = r;
+    gBusX += gBusVelX * h;
+    gBusZ += gBusVelZ * h;
+
+    // World limits and solid buildings on the way and in town.
+    if (gBusX < -82.0f) { gBusX = -82.0f; if (gBusVelX < 0.0f) gBusVelX = 0.0f; }
+    if (gBusX > 214.0f) { gBusX = 214.0f; if (gBusVelX > 0.0f) gBusVelX = 0.0f; }
+    if (gBusZ < -62.0f) { gBusZ = -62.0f; if (gBusVelZ < 0.0f) gBusVelZ = 0.0f; }
+    if (gBusZ > 62.0f) { gBusZ = 62.0f; if (gBusVelZ > 0.0f) gBusVelZ = 0.0f; }
+    ResolveBusRect(8.55f, 35.45f, -22.45f, -1.65f, 2.5f);                      // slaughterhouse
+    ResolveBusRect(-18.95f, -9.05f, 4.2f, 13.85f, 2.5f);                        // farmhouse
+    ResolveBusRect(TOWN_GATE_X + 2.0f, TOWN_GATE_X + 10.0f, 15.5f, 20.5f, 2.2f);
+    ResolveBusRect(TOWN_GATE_X + 12.0f, TOWN_GATE_X + 20.0f, 16.0f, 21.0f, 2.2f);
+    ResolveBusRect(TOWN_GATE_X + 2.5f, TOWN_GATE_X + 11.5f, 33.5f, 38.5f, 2.2f);
+    ResolveBusRect(TOWN_GATE_X + 14.5f, TOWN_GATE_X + 21.5f, 32.5f, 37.5f, 2.2f);
+    ResolveBusRect(74.0f, 82.0f, 40.0f, 46.0f, 2.2f);                           // red barn
+    ResolveBusRect(82.95f, 86.05f, 42.95f, 46.05f, 2.0f);                       // silo
+    ResolveBusRect(105.0f, 111.0f, 12.5f, 16.5f, 2.2f);                         // gas station store
+    ResolveBusRect(156.0f, 164.0f, 38.0f, 46.0f, 2.2f);                         // water tower
+
+    gBusPrevAx += (fxTotal - gBusPrevAx) * fminf(1.0f, h * 8.0f);
+    gBusPrevAy += (fzTotal - gBusPrevAy) * fminf(1.0f, h * 8.0f);
+    for (int i = 0; i < 4; i++)
+        gBusWheelSpin[i] = fmodf(gBusWheelSpin[i] + spinRate[i] * h, 2.0f * PI_F);
+}
+
 static void UpdateEscapeBusPhysics(float dt)
 {
     gBusT += dt;
@@ -5271,133 +5559,72 @@ static void UpdateEscapeBusPhysics(float dt)
         if (IsKeyDown(KEY_A)) steerInput -= 1.0f;
         if (IsKeyDown(KEY_D)) steerInput += 1.0f;
     }
+    bool handbrake = !arrived && IsKeyDown(KEY_SPACE);
     // Driver can look around the cockpit with the mouse while the bus keeps its heading.
+    // Pointer lock can report one huge jump when it engages: skip that so the view stays level.
     Vector2 md = GetMouseDelta();
-    gEscapeCamYaw = ClampF(gEscapeCamYaw + md.x * 0.0026f, -2.4f, 2.4f);
-    gEscapeCamPitch = ClampF(gEscapeCamPitch - md.y * 0.0023f, -0.85f, 0.75f);
-
-    float ch = cosf(gBusHeading), sh = sinf(gBusHeading);
-    float vLong = gBusVelX * ch + gBusVelZ * sh;
-    float speedAbs = fabsf(vLong);
-    float roadW = 1.0f - SmoothStep(3.6f, 5.6f, fabsf(gBusZ - 27.0f));
-    bool onRoad = roadW > 0.35f;
-    float maxFwd = onRoad ? ESC_TOP_SPEED : 9.5f;
-
-    // Steering rack: slower at high speed, returns to center when released.
-    float steerMax = 0.56f * (1.0f - 0.66f * Clamp01(speedAbs / ESC_TOP_SPEED));
-    float steerTarget = steerInput * steerMax;
-    float steerRate = (fabsf(steerTarget) > 0.001f) ? 2.2f : 3.2f;
-    gBusSteer += ClampF(steerTarget - gBusSteer, -steerRate * dt, steerRate * dt);
-
-    // Yaw from the front wheels (wheelbase 6 m). No turning while stopped.
-    float yawTarget = ClampF(vLong * tanf(gBusSteer) / 6.0f, -1.15f, 1.15f);
-    gBusYawRate += (yawTarget - gBusYawRate) * Clamp01(dt * (onRoad ? 5.2f : 3.4f));
-    gBusHeading += gBusYawRate * dt;
-    if (gBusHeading > PI_F) gBusHeading -= 2.0f * PI_F;
-    if (gBusHeading < -PI_F) gBusHeading += 2.0f * PI_F;
-
-    // Split world velocity into the new body frame: old momentum becomes lateral slip.
-    ch = cosf(gBusHeading); sh = sinf(gBusHeading);
-    vLong = gBusVelX * ch + gBusVelZ * sh;
-    float vLat = -sh * gBusVelX + ch * gBusVelZ;
-
-    float longAcc = 0.0f;
-    if (!arrived)
+    if (gEscapeLookGuard > 0.0f) gEscapeLookGuard -= dt;
+    else if (fabsf(md.x) < 140.0f && fabsf(md.y) < 140.0f)
     {
-        if (throttle > 0.0f)
-        {
-            if (vLong < -0.4f) longAcc += 6.8f;
-            else if (vLong < maxFwd) longAcc += 4.6f * (1.0f - 0.55f * Clamp01(vLong / maxFwd));
-        }
-        if (brake > 0.0f)
-        {
-            if (vLong > 0.5f) longAcc -= 7.2f;
-            else if (vLong > -4.8f) longAcc -= 2.8f;
-        }
-        if (IsKeyDown(KEY_SPACE)) longAcc -= (vLong > 0.0f ? 9.5f : (vLong < 0.0f ? -9.5f : 0.0f));
+        gEscapeCamYaw = ClampF(gEscapeCamYaw + md.x * 0.0026f, -2.4f, 2.4f);
+        gEscapeCamPitch = ClampF(gEscapeCamPitch - md.y * 0.0023f, -0.85f, 0.75f);
     }
-    else longAcc -= (vLong > 0.0f ? 7.0f : (vLong < 0.0f ? -7.0f : 0.0f));
-    float drag = (onRoad ? 0.55f : 2.2f) + 0.018f * vLong * fabsf(vLong);
-    longAcc -= (vLong > 0.0f ? drag : (vLong < 0.0f ? -drag : 0.0f));
-    vLong += longAcc * dt;
-    if (throttle <= 0.0f && brake <= 0.0f && fabsf(vLong) < 0.25f) vLong = 0.0f;
 
-    // Tyre grip pulls sideways slip back in line; handbrake and grass loosen it.
-    float grip = onRoad ? 5.6f : 2.3f;
-    if (IsKeyDown(KEY_SPACE)) grip *= 0.55f;
-    vLat *= expf(-grip * dt);
-    gBusVelX = ch * vLong - sh * vLat;
-    gBusVelZ = sh * vLong + ch * vLat;
-    gBusX += gBusVelX * dt;
-    gBusZ += gBusVelZ * dt;
+    // Fixed small steps so the tyre model and suspension stay stable at any frame rate.
+    float remain = dt;
+    int guard = 0;
+    while (remain > 0.0001f && guard++ < 8)
+    {
+        float h = fminf(remain, 1.0f / 120.0f);
+        StepEscapeBusPhysics(h, throttle, brake, steerInput, handbrake, arrived);
+        remain -= h;
+    }
 
-    // World limits and solid farm buildings.
-    if (gBusX < -82.0f) { gBusX = -82.0f; if (gBusVelX < 0.0f) gBusVelX = 0.0f; }
-    if (gBusX > 84.0f) { gBusX = 84.0f; if (gBusVelX > 0.0f) gBusVelX = 0.0f; }
-    if (gBusZ < -62.0f) { gBusZ = -62.0f; if (gBusVelZ < 0.0f) gBusVelZ = 0.0f; }
-    if (gBusZ > 62.0f) { gBusZ = 62.0f; if (gBusVelZ > 0.0f) gBusVelZ = 0.0f; }
-    ResolveBusRect(8.55f, 35.45f, -22.45f, -1.65f, 2.5f);
-    ResolveBusRect(-18.95f, -9.05f, 4.2f, 13.85f, 2.5f);
-    ResolveBusRect(64.0f, 72.0f, 15.5f, 20.5f, 2.2f);
-    ResolveBusRect(74.0f, 82.0f, 16.0f, 21.0f, 2.2f);
-    ResolveBusRect(64.5f, 73.5f, 33.5f, 38.5f, 2.2f);
-    ResolveBusRect(76.5f, 83.5f, 32.5f, 37.5f, 2.2f);
-
-    ch = cosf(gBusHeading); sh = sinf(gBusHeading);
-    vLong = gBusVelX * ch + gBusVelZ * sh;
-    float latAcc = vLong * gBusYawRate;
-    gBusDriveSpeed = vLong;
-
-    // ---- FOUR WHEEL INDEPENDENT SUSPENSION ----
-    static const float WX[4] = {3.0f, 3.0f, -3.0f, -3.0f};  // FL, FR, RL, RR
-    static const float WZ[4] = {-1.33f, 1.33f, -1.33f, 1.33f};
-    const float kWheel = 26.0f, cWheel = 4.6f, halfTrack = 1.33f, halfBase = 3.0f;
-    float F[4];
-    float spN = Clamp01(fabsf(vLong) / ESC_TOP_SPEED);
+    // ---- BODY POSE AND FOUR INDEPENDENT WHEELS ----
+    float ch = cosf(gBusHeading), sh = sinf(gBusHeading);
+    float gh[4];
     for (int i = 0; i < 4; i++)
     {
-        float wx = gBusX + ch * WX[i] - sh * WZ[i];
-        float wz = gBusZ + sh * WX[i] + ch * WZ[i];
-        float wRoad = 1.0f - SmoothStep(3.2f, 5.4f, fabsf(wz - 27.0f));
-        float gh = TerrainH(wx, wz) * (1.0f - 0.9f * wRoad) + 0.040f * wRoad + 0.020f;
-        // road ripple and dirt chatter at speed
-        gh += spN * (wRoad > 0.4f ? 0.010f : 0.026f) * (sinf(wx * 2.7f + gBusT * 14.0f + (float)i * 1.9f) + 0.6f * sinf(wz * 4.1f - gBusT * 9.0f + (float)i * 0.7f));
-        Vector3 hard3 = BusTiltVec(V3(WX[i], 0.59f, WZ[i]));
-        float hardY = 0.02f + gBusSuspHeave + hard3.y;
-        float comp = gh + 0.57f - hardY;
-        float compVel = (comp - gBusWheelComp[i]) / fmaxf(dt, 0.001f);
-        gBusWheelComp[i] = comp;
-        float f = (comp > 0.0f) ? (kWheel * comp + cWheel * compVel) : 0.0f;
-        if (f < 0.0f) f = 0.0f;
-        F[i] = f;
-        float vis = ClampF(comp, -0.22f, 0.25f);
-        gBusWheelTravel[i] += (vis - gBusWheelTravel[i]) * Clamp01(dt * 22.0f);
-        gBusWheelSpin[i] += (vLong / 0.57f) * dt;
-        if (gBusWheelSpin[i] > 2.0f * PI_F) gBusWheelSpin[i] -= 2.0f * PI_F;
-        if (gBusWheelSpin[i] < -2.0f * PI_F) gBusWheelSpin[i] += 2.0f * PI_F;
+        float wx = gBusX + ch * BUS_WX[i] - sh * BUS_WZ[i];
+        float wz = gBusZ + sh * BUS_WX[i] + ch * BUS_WZ[i];
+        float rw;
+        gh[i] = EscapeGroundH(wx, wz, rw);
     }
-    // Heave: sum of the four spring forces minus weight.
-    float fSum = F[0] + F[1] + F[2] + F[3];
-    gBusSuspHeaveVel += (fSum - 9.8f) * dt;
-    gBusSuspHeaveVel -= gBusSuspHeaveVel * fminf(1.0f, 0.8f * dt);
-    gBusSuspHeave += gBusSuspHeaveVel * dt;
-    // Pitch: front axle force minus rear axle force, plus braking dive / throttle squat.
-    float pitchTorque = (F[0] + F[1] - F[2] - F[3]) * halfBase;
-    gBusSuspPitchVel += (pitchTorque / 7.2f + longAcc * 0.030f) * dt;
-    gBusSuspPitchVel -= gBusSuspPitchVel * fminf(1.0f, 2.6f * dt);
-    gBusSuspPitch += gBusSuspPitchVel * dt;
-    // Roll: left axle force minus right axle force, plus body lean in corners.
-    float rollTorque = (F[0] + F[2] - F[1] - F[3]) * halfTrack;
-    gBusSuspRollVel += (rollTorque / 2.0f - latAcc * 0.035f) * dt;
-    gBusSuspRollVel -= gBusSuspRollVel * fminf(1.0f, 2.8f * dt);
-    gBusSuspRoll += gBusSuspRollVel * dt;
-    gBusSuspHeave = ClampF(gBusSuspHeave, -0.28f, 0.18f);
-    gBusSuspPitch = ClampF(gBusSuspPitch, -0.11f, 0.11f);
-    gBusSuspRoll = ClampF(gBusSuspRoll, -0.14f, 0.14f);
-    gBusSuspHeaveVel = ClampF(gBusSuspHeaveVel, -1.5f, 1.5f);
-    gBusSuspPitchVel = ClampF(gBusSuspPitchVel, -1.5f, 1.5f);
-    gBusSuspRollVel = ClampF(gBusSuspRollVel, -1.5f, 1.5f);
-    gCamShake = fmaxf(gCamShake, 0.045f * spN + 0.012f * sinf(gBusT * 9.0f));
+    float avg = (gh[0] + gh[1] + gh[2] + gh[3]) * 0.25f;
+    float frontAvg = (gh[0] + gh[1]) * 0.5f, rearAvg = (gh[2] + gh[3]) * 0.5f;
+    float leftAvg = (gh[0] + gh[2]) * 0.5f, rightAvg = (gh[1] + gh[3]) * 0.5f;
+    float sdt = fminf(dt, 0.05f);
+    gBusRideY += (avg - gBusRideY) * fminf(1.0f, sdt * 9.0f);
+    gBusSuspHeave += (0.0f - gBusSuspHeave) * fminf(1.0f, sdt * 10.0f);
+    gBusSuspHeaveVel = 0.0f;
+    // Body follows the ground slope, squats on throttle and leans out of corners.
+    float targetPitch = atan2f(frontAvg - rearAvg, 6.0f) + ClampF(gBusPrevAx * 0.0075f, -0.035f, 0.035f);
+    float targetRoll = atan2f(leftAvg - rightAvg, 2.66f) - ClampF(gBusPrevAy * 0.009f, -0.05f, 0.05f);
+    targetPitch = ClampF(targetPitch, -0.06f, 0.06f);
+    targetRoll = ClampF(targetRoll, -0.09f, 0.09f);
+    gBusSuspPitchVel += (64.0f * (targetPitch - gBusSuspPitch) - 16.0f * gBusSuspPitchVel) * sdt;
+    gBusSuspPitch += gBusSuspPitchVel * sdt;
+    gBusSuspPitchVel = ClampF(gBusSuspPitchVel, -0.8f, 0.8f);
+    gBusSuspRollVel += (64.0f * (targetRoll - gBusSuspRoll) - 16.0f * gBusSuspRollVel) * sdt;
+    gBusSuspRoll += gBusSuspRollVel * sdt;
+    gBusSuspRollVel = ClampF(gBusSuspRollVel, -0.8f, 0.8f);
+    gBusSuspPitch = ClampF(gBusSuspPitch, -0.07f, 0.07f);
+    gBusSuspRoll = ClampF(gBusSuspRoll, -0.10f, 0.10f);
+    // Each wheel follows the ground under it on its own spring travel.
+    float rootY = 0.02f + gBusSuspHeave + gBusRideY;
+    float cp = cosf(gBusSuspPitch), sp = sinf(gBusSuspPitch);
+    float cr = cosf(gBusSuspRoll), sr = sinf(gBusSuspRoll);
+    for (int i = 0; i < 4; i++)
+    {
+        float y1 = BUS_WX[i] * sp + 0.59f * cp;
+        float hubY = rootY + (y1 * cr - BUS_WZ[i] * sr);
+        float travel = ClampF(gh[i] + 0.57f - hubY, -0.16f, 0.16f);
+        gBusWheelTravel[i] += (travel - gBusWheelTravel[i]) * fminf(1.0f, sdt * 18.0f);
+        gBusWheelComp[i] = gBusWheelTravel[i];
+    }
+
+    gBusDriveSpeed = gBusVelX * ch + gBusVelZ * sh;
+    gCamShake = fmaxf(gCamShake, 0.012f * Clamp01(fabsf(gBusDriveSpeed) / ESC_TOP_SPEED));
 
     // Reach the town gate: brake to a stop, fade to white, then the YOU SURVIVED screen.
     if (gEscapePhase == 1 && gBusX >= ESC_TOWN_X)
@@ -5673,13 +5900,13 @@ static void UpdateCameraAndEnv(float dt)
         {
             // Behind the wheel: the camera rides the four-wheel suspension and the steering heading.
             Vector3 root = BusRootPos();
-            Vector3 localEye = V3(3.02f, 1.04f + EYE_HEIGHT + 0.04f, 0.40f);
+            Vector3 localEye = V3(3.20f, 2.70f, 0.42f);
             pos = VAdd(root, BusTiltVec(localEye));
             float cy = gEscapeCamYaw, cp = gEscapeCamPitch;
             Vector3 localLook = VNorm(V3(cosf(cy) * cosf(cp), sinf(cp), sinf(cy) * cosf(cp)));
             tgt = VAdd(pos, VMul(BusTiltVec(localLook), 5.0f));
             up = VNorm(BusTiltVec(V3(0.0f, 1.0f, 0.0f)));
-            ApplyCamShake(pos, tgt, gCamShake * 0.75f);
+            ApplyCamShake(pos, tgt, gCamShake * 0.35f);
             fovy = 84.0f;
         }
     }
@@ -5740,8 +5967,8 @@ static void UpdateCameraAndEnv(float dt)
     }
     else if (gState == ST_ESCAPE)
     {
-        // Cold morning mist outside as the bus pulls away.
-        gEnv.fog = fogMist; gEnv.fogDensity = 0.030f; gEnv.wetness = 0.78f; gEnv.beaconPower = 0.15f;
+        // Cold morning mist outside as the bus pulls away: light enough to see the road ahead.
+        gEnv.fog = fogMist; gEnv.fogDensity = 0.022f; gEnv.wetness = 0.78f; gEnv.beaconPower = 0.15f;
         gEnv.sunColor = V3(0.80f, 0.78f, 0.74f); gEnv.ambient = V3(0.48f, 0.47f, 0.45f);
         gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
     }
@@ -6022,6 +6249,7 @@ static void RenderWorld(float dt)
     DrawModel(gVegModel, V3(0, 0, 0), 1.0f, WHITE);
     SetF1(gLocs.uvScale, 2.0f);
     DrawModel(gFarmModel, V3(0, 0, 0), 1.0f, WHITE);
+    DrawModel(gRouteModel, V3(0, 0, 0), 1.0f, WHITE);
     DrawModel(gSlaughterModel, V3(0, 0, 0), 1.0f, WHITE);
     // Bus body is drawn double-sided and shiny so its roof, walls and metal trim catch light.
     rlDisableBackfaceCulling();
@@ -7156,6 +7384,7 @@ static void CleanupGame()
     UnloadModel(gRoadModel);
     UnloadModel(gVegModel);
     UnloadModel(gFarmModel);
+    UnloadModel(gRouteModel);
     UnloadModel(gSlaughterModel);
     UnloadModel(gBusModel);
     UnloadModel(gBusWheelModel);
