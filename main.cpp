@@ -165,6 +165,11 @@ void main()
     vec3 H = normalize(L + V);
     float ndl = max(dot(N, L), 0.0);
 
+    // PS2 / GTA III style hard-banded diffuse: each polygon face snaps to a flat light step
+    float litRaw = 0.86 * ndl + max(dot(N, normalize(vec3(-L.x, 0.35, -L.z))), 0.0) * 0.22;
+    float litBand = floor(litRaw * 5.0 + 0.5) / 5.0;
+    float litMix = mix(litRaw, litBand, 0.55);
+
     // texture luminance drives gloss so wet concrete, metal and bugs pop
     float lum = dot(tex, vec3(0.299, 0.587, 0.114));
     float wet = clamp(uWetness, 0.0, 1.0);
@@ -177,9 +182,7 @@ void main()
     // hemisphere ambient, warm key light and a weak cool bounce fill
     float hemi = 0.5 + 0.5 * N.y;
     vec3 amb = uAmbient * (0.66 + 0.44 * hemi);
-    vec3 fillDir = normalize(vec3(-L.x, 0.35, -L.z));
-    float fill = max(dot(N, fillDir), 0.0) * 0.22;
-    vec3 col = base * (amb + uSunColor * (0.86 * ndl + fill));
+    vec3 col = base * (amb + uSunColor * litMix);
     col += uSunColor * spec * vec3(1.0, 0.90, 0.84);
     // sharp metal reflection and grazing sheen on the bus, saws and machinery
     vec3 R = reflect(-V, N);
@@ -1186,10 +1189,11 @@ struct MeshBuilder
 // ============================================================================
 
 static Shader gWorldShader;
-static Texture2D gWhiteTex, gGrassTex, gDirtTex, gWoodTex, gConcreteTex, gMetalTex;
+static Texture2D gWhiteTex, gGrassTex, gDirtTex, gWoodTex, gConcreteTex, gMetalTex, gClothTex;
 static RenderTexture2D gSceneRT;
 static Model gFarmModel, gFarmEmModel, gTerrainModel, gRoadModel, gVegModel, gSlaughterModel, gRouteModel, gBusModel, gBusGlassModel, gBusEmModel, gBusWheelModel, gDoorModel, gSawModel;
 static Model gDynCube, gDynCyl, gDynSphere;
+static Model gChrCube, gChrCyl, gChrSphere; // shared low-poly character primitives (cloth pixel texture)
 static MeshBuilder gFarmMB, gFarmEmMB, gTerrainMB, gRoadMB, gVegMB, gSlaughterMB, gRouteMB, gBusMB, gBusGlassMB, gBusEmMB, gBusWheelMB, gDoorMB, gSawMB;
 
 static const float FLOOR_Y = 0.30f;
@@ -1916,83 +1920,114 @@ static void AssignWorldMaterial(Model &m, Texture2D tex)
     }
 }
 
-// Hand-blended procedural surfaces built from cellular + Perlin + white noise.
-// kind 0 grass, 1 dirt, 2 weathered wood planks, 3 stained concrete, 4 weathered metal/paint
+static inline uint32_t PixelHash(int x, int y, uint32_t seed)
+{
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+static inline float PixelRand(int x, int y, uint32_t seed)
+{
+    return (float)(PixelHash(x, y, seed) & 0xFFFFu) / 65535.0f;
+}
+
+// Crisp hand-painted pixel surfaces (GTA III / PS2 style): 128x128 (cloth 64x64), nearest filtering.
+// kind 0 grass, 1 dirt/asphalt grit, 2 wood planks, 3 brick + mortar, 4 riveted metal, 5 woven cloth
 static Texture2D MakeProceduralSurface(int kind)
 {
-    const int S = 256;
-    Image cell = GenImageCellular(S, S, kind == 0 ? 20 : (kind == 1 ? 26 : 32));
-    Image pn1 = GenImagePerlinNoise(S, S, 11 + kind * 17, 37 + kind * 29, 0.022f + 0.004f * (float)kind);
-    Image pn2 = GenImagePerlinNoise(S, S, 71 + kind * 13, 19 + kind * 31, 0.075f);
-    Image wn = GenImageWhiteNoise(S, S, 0.55f);
-    Image img = GenImageColor(S, S, BLANK);
+    const int S = (kind == 5) ? 64 : 128;
+    Image img = GenImageColor(S, S, BLACK);
     Color *px = (Color *)img.data;
     for (int y = 0; y < S; y++)
     {
         for (int x = 0; x < S; x++)
         {
-            float c = (float)GetImageColor(cell, x, y).r / 255.0f;
-            float a = (float)GetImageColor(pn1, x, y).r / 255.0f;
-            float b = (float)GetImageColor(pn2, x, y).r / 255.0f;
-            float w = (float)GetImageColor(wn, x, y).r / 255.0f;
+            float r1 = PixelRand(x, y, 17u + (uint32_t)kind * 31u);
+            float r2 = PixelRand(x, y, 91u + (uint32_t)kind * 57u);
             Color out;
             if (kind == 0)
             {
-                float patch = Clamp01(c * 0.62f + a * 0.26f + b * 0.12f);
-                out = ColMix(Col(58, 80, 34), Col(108, 128, 56), Clamp01(a * 0.55f + c * 0.65f));
-                out = ColMix(out, Col(152, 138, 66), SmoothStep(0.52f, 0.86f, patch) * 0.88f);
-                out = ColMix(out, Col(38, 56, 26), SmoothStep(0.62f, 0.90f, b) * 0.34f);
-                out = ColScale(out, 0.84f + w * 0.30f + (c - 0.5f) * 0.22f);
+                // grass: chunky 4px clumps, dry yellow patches, dark blade pixels
+                float clump = PixelRand(x / 4, y / 4, 5u);
+                float patch = PixelRand(x / 16, y / 16, 9u);
+                float micro = PixelRand(x / 2, y / 2, 13u);
+                out = ColMix(Col(62, 86, 40), Col(108, 128, 58), clump * 0.6f + micro * 0.4f);
+                if (patch > 0.60f) out = ColMix(out, Col(152, 136, 70), (patch - 0.60f) * 1.6f);
+                if (r1 < 0.10f) out = ColScale(out, 0.70f);
+                else if (r1 > 0.93f) out = ColMix(out, Col(140, 154, 80), 0.6f);
             }
             else if (kind == 1)
             {
-                float patch = Clamp01(a * 0.55f + b * 0.30f + c * 0.25f);
-                out = ColMix(Col(96, 72, 50), Col(152, 116, 80), patch);
-                out = ColMix(out, Col(180, 144, 100), SmoothStep(0.62f, 0.92f, b) * 0.52f);
-                out = ColMix(out, Col(62, 48, 36), SmoothStep(0.58f, 0.86f, c) * 0.34f);
-                float pebble = SmoothStep(0.80f, 0.96f, c * 0.55f + w * 0.55f);
-                out = ColMix(out, Col(196, 178, 152), pebble * 0.42f);
-                out = ColScale(out, 0.84f + w * 0.22f + (b - 0.5f) * 0.18f);
+                // packed dirt and grit with pebbles, cracks and dark grains
+                float grit = PixelRand(x / 2, y / 2, 23u);
+                out = ColMix(Col(104, 82, 60), Col(150, 120, 88), r1 * 0.55f + grit * 0.45f);
+                if (r2 < 0.07f) out = ColMix(out, Col(192, 174, 148), 0.55f);
+                else if (r2 > 0.94f) out = ColScale(out, 0.62f);
+                if (((x + y * 3) % 41) < 1 && r1 < 0.45f) out = ColScale(out, 0.66f);
             }
             else if (kind == 2)
             {
-                const int PL = 32;
-                int board = y / PL;
-                float localY = (float)(y % PL) / (float)PL;
-                float shift = (float)((board * 53) % 17) * 0.03f;
-                float grain = 0.5f + 0.5f * sinf((float)x * 0.085f + a * 9.0f + (float)board * 1.7f + b * 4.0f);
-                float fine = 0.5f + 0.5f * sinf((float)y * 0.95f + (float)x * 0.03f + b * 6.0f);
-                out = ColMix(Col(54, 38, 26), Col(112, 82, 52), Clamp01(grain * 0.72f + a * 0.35f + shift));
-                out = ColMix(out, Col(156, 120, 80), SmoothStep(0.68f, 0.96f, grain * 0.6f + fine * 0.4f) * 0.42f);
-                if (localY < 0.055f || localY > 0.945f) out = ColScale(out, 0.34f);
-                if ((x + board * 67) % 113 < 2) out = ColScale(out, 0.55f);
-                if (localY < 0.09f) out = ColScale(out, 0.78f);
-                out = ColScale(out, 0.88f + w * 0.20f);
+                // weathered wood planks: four 32px boards with grain, gaps and nail heads
+                int board = y / 32;
+                int by = y % 32;
+                float grain = PixelRand(x / 3, y + board * 13, 41u + (uint32_t)board * 7u);
+                float streak = 0.5f + 0.5f * sinf((float)x * 0.22f + (float)board * 2.1f + grain * 3.0f);
+                out = ColMix(Col(58, 40, 26), Col(116, 84, 54), Clamp01(streak * 0.55f + grain * 0.45f));
+                if (grain > 0.82f) out = ColMix(out, Col(154, 118, 78), 0.45f);
+                if (by == 0 || by == 31) out = ColScale(out, 0.26f);
+                if (by == 1) out = ColMix(out, Col(150, 116, 78), 0.35f);
+                if ((x == 4 || x == 5 || x == S - 5 || x == S - 6) && (by == 8 || by == 24)) out = Col(178, 166, 140);
+                if (((x + board * 53) % 61) < 2) out = ColScale(out, 0.72f);
             }
             else if (kind == 3)
             {
-                out = ColMix(Col(104, 102, 96), Col(152, 148, 138), Clamp01(a * 0.6f + b * 0.35f + c * 0.25f));
-                out = ColMix(out, Col(70, 66, 60), SmoothStep(0.52f, 0.88f, b * 0.65f + a * 0.45f) * 0.42f);
-                out = ColMix(out, Col(126, 74, 44), SmoothStep(0.72f, 0.96f, a * 0.55f + c * 0.35f + b * 0.2f) * 0.36f);
-                float crack = SmoothStep(0.06f, 0.0f, fabsf(c - 0.5f) + fabsf(b - 0.5f) * 0.5f - 0.10f);
-                if (crack > 0.25f) out = ColScale(out, 1.0f - crack * 0.55f);
-                out = ColScale(out, 0.86f + w * 0.24f);
+                // worn red-brown brick in running bond with grey mortar and soot
+                int course = y / 16;
+                int bx = (x + (course % 2) * 16) % 32;
+                int byy = y % 16;
+                if (byy < 2 || bx < 2)
+                {
+                    out = ColMix(Col(126, 120, 108), Col(156, 150, 136), r1);
+                }
+                else
+                {
+                    float bshade = PixelRand((x + (course % 2) * 16) / 32, course, 63u);
+                    out = ColMix(Col(112, 58, 42), Col(146, 82, 58), bshade);
+                    out = ColScale(out, 0.86f + r1 * 0.22f);
+                    if (byy == 2) out = ColScale(out, 0.80f);
+                    if (byy == 15) out = ColMix(out, Col(60, 44, 36), 0.55f);
+                    if (r2 > 0.90f) out = ColMix(out, Col(74, 64, 54), 0.5f);
+                }
+            }
+            else if (kind == 4)
+            {
+                // riveted painted steel: panel seams, rivets, rust blooms and scratches
+                float grime = PixelRand(x / 2, y / 2, 37u);
+                out = ColMix(Col(134, 130, 120), Col(196, 190, 172), grime * 0.5f + r1 * 0.5f);
+                if (x % 32 == 0 || x % 32 == 31 || y % 32 == 0 || y % 32 == 31) out = ColMix(out, Col(58, 54, 48), 0.70f);
+                int rx = x % 32, ry = y % 32;
+                if ((rx == 3 || rx == 28) && (ry == 3 || ry == 28)) out = Col(102, 98, 90);
+                float rust = PixelRand(x / 8, y / 8, 77u);
+                if (rust > 0.70f) out = ColMix(out, Col(128, 68, 38), (rust - 0.70f) * 1.5f * (0.5f + r1 * 0.5f));
+                if (r2 > 0.965f) out = ColMix(out, Col(214, 208, 190), 0.55f);
             }
             else
             {
-                out = ColMix(Col(152, 146, 132), Col(212, 204, 184), Clamp01(a * 0.55f + b * 0.45f + c * 0.15f));
-                out = ColMix(out, Col(96, 84, 68), SmoothStep(0.56f, 0.90f, c * 0.7f + b * 0.35f) * 0.36f);
-                out = ColMix(out, Col(132, 74, 42), SmoothStep(0.74f, 0.96f, a * 0.65f + w * 0.35f) * 0.34f);
-                out = ColScale(out, 0.84f + w * 0.24f);
+                // woven cloth: 2px weave, stitched seam and grime (tinted per character part)
+                float weave = (((x / 2) + (y / 2)) % 2 == 0) ? 0.0f : 1.0f;
+                float thread = PixelRand(x / 2, y, 51u);
+                out = ColMix(Col(176, 176, 176), Col(250, 250, 250), weave * 0.45f + thread * 0.35f + r1 * 0.2f);
+                if (x == 31 || x == 32) out = ColScale(out, (y % 6 < 3) ? 0.62f : 0.86f);
+                if (y == 0 || y == S - 1) out = ColScale(out, 0.55f);
+                if (r2 > 0.93f) out = ColMix(out, Col(84, 78, 70), 0.5f);
             }
             px[y * S + x] = out;
         }
     }
-    UnloadImage(cell); UnloadImage(pn1); UnloadImage(pn2); UnloadImage(wn);
     Texture2D t = LoadTextureFromImage(img);
     UnloadImage(img);
     SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
-    SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(t, TEXTURE_FILTER_POINT); // razor-sharp pixels, no bilinear blur
     return t;
 }
 
@@ -2428,12 +2463,14 @@ static void InitWorldAssets()
     Image wi = GenImageColor(1, 1, WHITE);
     gWhiteTex = LoadTextureFromImage(wi);
     UnloadImage(wi);
-    // Tiled procedural San Andreas-style surfaces, generated at startup (no external image files).
+    SetTextureFilter(gWhiteTex, TEXTURE_FILTER_POINT);
+    // Tiled procedural pixel surfaces (128x128, cloth 64x64), generated at startup (no external image files).
     gGrassTex = MakeProceduralSurface(0);
     gDirtTex = MakeProceduralSurface(1);
     gWoodTex = MakeProceduralSurface(2);
     gConcreteTex = MakeProceduralSurface(3);
     gMetalTex = MakeProceduralSurface(4);
+    gClothTex = MakeProceduralSurface(5);
 
     BuildFarm();
     BuildDoorModel();
@@ -2450,6 +2487,13 @@ static void InitWorldAssets()
     Mesh msph = GenMeshSphere(0.5f, 8, 10);
     gDynSphere = LoadModelFromMesh(msph);
     AssignWorldMaterial(gDynSphere, gMetalTex);
+    // Shared character primitives (one cube, one 10-sided cylinder, one low-poly sphere) with the cloth pixel texture.
+    gChrCube = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
+    AssignWorldMaterial(gChrCube, gClothTex);
+    gChrCyl = LoadModelFromMesh(GenMeshCylinder(0.5f, 1.0f, 10));
+    AssignWorldMaterial(gChrCyl, gClothTex);
+    gChrSphere = LoadModelFromMesh(GenMeshSphere(0.5f, 8, 8));
+    AssignWorldMaterial(gChrSphere, gClothTex);
 }
 
 static const float BUS_ROWS[9] = {-3.80f, -2.90f, -2.00f, -1.10f, -0.20f, 0.70f, 1.60f, 2.50f, 3.35f};
@@ -3084,8 +3128,9 @@ struct TalkState
     std::string line;
     int lastGain;
     float openGuard;
+    int sel; // keyboard-highlighted choice (arrow keys / W-S)
 };
-static TalkState gTalk = {false, -1, 0, "", "", 0, 0.0f};
+static TalkState gTalk = {false, -1, 0, "", "", 0, 0.0f, 0};
 
 static void BeginTalk(int npc)
 {
@@ -3097,6 +3142,8 @@ static void BeginTalk(int npc)
     gTalk.speaker = c.name;
     gTalk.line = OpeningLine(npc, c.talks);
     gTalk.lastGain = 0;
+    gTalk.sel = 0;
+    gTalk.openGuard = 0.20f; // the key that opened the talk must not confirm a choice in the same frame
     c.talks++;
     gSynth.SfxTalkBlip(npc);
 }
@@ -3119,6 +3166,7 @@ static void CloseTalk()
     gTalk.active = false;
     gTalk.npc = -1;
     gTalk.stage = 0;
+    gTalk.sel = 0;
     gTalk.openGuard = 0.15f;
 }
 
@@ -3220,7 +3268,7 @@ static void InitParticles()
         }
     gSoftTex = LoadTextureFromImage(img);
     UnloadImage(img);
-    SetTextureFilter(gSoftTex, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(gSoftTex, TEXTURE_FILTER_POINT); // chunky pixel particles
 }
 
 static void SpawnParticle(int type, Vector3 pos, Vector3 vel, float life, float size, Color color, float drag = 0.0f, float gravity = 0.0f)
@@ -3983,6 +4031,7 @@ static void UpdateBus(float dt)
     }
     if (gTalk.active)
     {
+        if (gTalk.openGuard > 0.0f) gTalk.openGuard -= dt;
         if (gTalk.npc == 9 && !gChars[9].alive) CloseTalk();
         return;
     }
@@ -4024,7 +4073,6 @@ static void UpdateBus(float dt)
     }
     gInteractNpc = FindNearestBusNpc();
     gInteractMode = (gInteractNpc >= 0) ? IM_TALK : IM_NONE;
-    if (gTalk.openGuard > 0.0f) gTalk.openGuard -= dt;
     if (gInteractNpc >= 0 && IsKeyPressed(KEY_E) && !gTalk.active)
     {
         gSynth.Kick();
@@ -4886,6 +4934,8 @@ static void UpdateSlices(float dt)
     }
 }
 
+static inline void SetF1(int loc, float v);
+
 static void DrawArenaBloodAndSlices()
 {
     BeginBlendMode(BLEND_ALPHA);
@@ -4896,32 +4946,30 @@ static void DrawArenaBloodAndSlices()
         DrawCylinderEx(V3(b.pos.x, FLOOR_Y + 0.024f, b.pos.z), V3(b.pos.x, FLOOR_Y + 0.030f, b.pos.z), b.radius, b.radius, 18, Color{82, 8, 7, 188});
         DrawCylinderEx(V3(b.pos.x + 0.12f, FLOOR_Y + 0.031f, b.pos.z - 0.08f), V3(b.pos.x + 0.12f, FLOOR_Y + 0.036f, b.pos.z - 0.08f), b.radius * 0.58f, b.radius * 0.58f, 14, Color{128, 14, 10, 170});
     }
+    rlEnableDepthMask();
+    EndBlendMode();
+    // Sliced body chunks are real tumbling low-poly blocks (shirt/meat cube, gore cube, bone cylinder)
+    // instead of flat sprite halves.
+    SetF1(gLocs.shine, 0.0f);
+    SetF1(gLocs.emissive, 0.0f);
+    SetF1(gLocs.alpha, 1.0f);
+    SetF1(gLocs.uvScale, 1.0f);
+    Vector3 spinAxis = VNorm(V3(0.45f, 0.35f, 0.82f));
     for (size_t i = 0; i < gSliceHalves.size(); i++)
     {
         const SliceHalf &h = gSliceHalves[i];
         float fade = Clamp01((h.life - h.age) / 1.2f);
-        Texture2D tex;
-        Rectangle src;
-        Color tint;
-        if (h.idx >= 0)
-        {
-            tex = CharTexture(h.idx);
-            if (tex.id == 0) continue;
-            float th = (float)tex.height;
-            src = h.top ? Rectangle{0, 0, (float)tex.width, th * 0.5f} : Rectangle{0, th * 0.5f, (float)tex.width, th * 0.5f};
-            tint = Color{255, 255, 255, (unsigned char)(255.0f * fade)};
-        }
-        else
-        {
-            tex = gWhiteTex;
-            src = Rectangle{0, 0, 1, 1};
-            tint = Color{h.tint.r, h.tint.g, h.tint.b, (unsigned char)(255.0f * fade)};
-        }
-        float hh = h.h * 0.5f;
-        DrawBillboardPro(gCam, tex, src, h.pos, V3(0, 1, 0), Vector2{h.w, hh}, Vector2{h.w * 0.5f, hh * 0.5f}, h.rot, tint);
+        float s = ClampF(fminf(h.w, 1.8f) * 0.5f + 0.24f, 0.45f, 1.2f);
+        Color baseCol = (h.idx >= 0) ? gChars[h.idx].accent : h.tint;
+        Color cloth = ColMix(baseCol, Col(98, 16, 14), 0.42f);
+        Color meat = ColMix(Col(124, 22, 18), Col(74, 10, 10), h.top ? 0.25f : 0.65f);
+        unsigned char a = (unsigned char)(255.0f * fade);
+        meat.a = a;
+        cloth.a = a;
+        DrawModelEx(gChrCube, h.pos, spinAxis, h.rot, V3(s, s * 0.74f, s * 0.62f), h.top ? cloth : meat);
+        DrawModelEx(gChrCube, VAdd(h.pos, V3(sinf(h.rot * DEG2RAD) * s * 0.42f, -s * 0.10f, cosf(h.rot * DEG2RAD) * s * 0.42f)), spinAxis, h.rot + 55.0f, V3(s * 0.55f, s * 0.55f, s * 0.50f), meat);
+        DrawModelEx(gChrCyl, VAdd(h.pos, V3(0.0f, s * (h.top ? -0.36f : 0.36f), 0.0f)), spinAxis, h.rot + 30.0f, V3(s * 0.24f, s * 0.95f, s * 0.24f), Color{228, 216, 196, a});
     }
-    rlEnableDepthMask();
-    EndBlendMode();
 }
 
 static void ResetArena(bool fromStory)
@@ -6127,7 +6175,7 @@ static void UpdateCameraAndEnv(float dt)
 
     // environment
     Vector3 fog1 = V3(0.52f, 0.35f, 0.31f), fog2 = V3(0.125f, 0.018f, 0.017f), fog3 = V3(0.35f, 0.15f, 0.14f);
-    Vector3 fogMist = V3(0.61f, 0.60f, 0.58f);
+    Vector3 fogMist = V3(0.67f, 0.62f, 0.53f); // warm late-afternoon dust haze
     gEnv.fog = fog1;
     gEnv.sunDir = VNorm(V3(-0.42f, 0.74f, 0.38f));
     gEnv.sunColor = V3(0.92f, 0.65f, 0.48f);
@@ -6138,10 +6186,10 @@ static void UpdateCameraAndEnv(float dt)
     gEnv.beaconColor = V3(1.0f, 0.15f, 0.09f);
     if (gState == ST_TITLE || gState == ST_SETUP || gState == ST_BUS || gState == ST_TOUR)
     {
-        // Thick grey mist outdoors and on the bus, before anyone enters the farmhouse.
+        // Warm late-afternoon dust haze outdoors and on the bus, before anyone enters the farmhouse.
         gEnv.fog = fogMist; gEnv.fogDensity = (gState == ST_BUS) ? 0.034f : 0.040f;
         gEnv.wetness = 0.72f; gEnv.beaconPower = 0.22f;
-        gEnv.sunColor = V3(0.74f, 0.70f, 0.65f); gEnv.ambient = V3(0.40f, 0.39f, 0.37f);
+        gEnv.sunColor = V3(0.88f, 0.76f, 0.58f); gEnv.ambient = V3(0.42f, 0.39f, 0.35f);
         gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
     }
     else if (gState == ST_LOCKDOWN)
@@ -6165,9 +6213,9 @@ static void UpdateCameraAndEnv(float dt)
     }
     else if (gState == ST_ESCAPE)
     {
-        // Cold morning mist outside as the bus pulls away: light enough to see the road ahead at speed.
-        gEnv.fog = fogMist; gEnv.fogDensity = (gEscapePhase == 0) ? 0.022f : 0.0042f; gEnv.wetness = 0.78f; gEnv.beaconPower = 0.15f;
-        gEnv.sunColor = V3(0.80f, 0.78f, 0.74f); gEnv.ambient = V3(0.48f, 0.47f, 0.45f);
+        // Warm dusty haze outside as the bus pulls away: light enough to see the road ahead at speed.
+        gEnv.fog = fogMist; gEnv.fogDensity = (gEscapePhase == 0) ? 0.022f : 0.0042f; gEnv.wetness = 0.60f; gEnv.beaconPower = 0.15f;
+        gEnv.sunColor = V3(0.92f, 0.80f, 0.62f); gEnv.ambient = V3(0.52f, 0.47f, 0.40f);
         gEnv.sunDir = VNorm(V3(-0.38f, 0.78f, 0.36f));
     }
     else if (gState == ST_WIN)
@@ -6214,13 +6262,168 @@ static void UploadWorldUniforms()
     }
 }
 
+// ============================================================================
+//  LOW-POLY 3D CHARACTERS (shared cube / cylinder / sphere primitives + cloth pixel texture)
+//  Replaces the old flat 2D character billboards. All parts share gChrCube/gChrCyl/gChrSphere.
+// ============================================================================
+static Color ColTint(Color c, Color tint)
+{
+    return Color{(unsigned char)((int)c.r * (int)tint.r / 255), (unsigned char)((int)c.g * (int)tint.g / 255), (unsigned char)((int)c.b * (int)tint.b / 255), (unsigned char)((int)c.a * (int)tint.a / 255)};
+}
+
+struct PersonColors { Color skin, hair, shirt, pants, shoes, accent; int style; }; // style 0 kid, 1 Addie, 2 Barnaby, 3 phone kid
+
+static PersonColors PersonColorsFor(int idx)
+{
+    static const Color skins[6] = {Col(228, 190, 158), Col(206, 164, 128), Col(176, 132, 98), Col(140, 100, 72), Col(110, 78, 56), Col(236, 206, 180)};
+    static const Color hairs[6] = {Col(44, 34, 28), Col(84, 56, 34), Col(132, 96, 52), Col(28, 26, 28), Col(150, 120, 80), Col(96, 34, 24)};
+    static const Color jeans[3] = {Col(56, 70, 104), Col(48, 46, 54), Col(96, 84, 64)};
+    static const Color shoes[2] = {Col(224, 218, 206), Col(40, 36, 36)};
+    PersonColors p;
+    if (idx == 0)
+    {
+        p.skin = Col(236, 206, 180); p.hair = Col(224, 198, 116); p.shirt = Col(226, 146, 164);
+        p.pants = Col(32, 30, 36); p.shoes = Col(26, 24, 26); p.accent = Col(124, 26, 22); p.style = 1;
+    }
+    else if (idx == 1)
+    {
+        p.skin = Col(220, 182, 150); p.hair = Col(128, 114, 100); p.shirt = Col(118, 124, 132);
+        p.pants = Col(74, 78, 86); p.shoes = Col(32, 30, 30); p.accent = Col(128, 28, 24); p.style = 2;
+    }
+    else if (idx == 9)
+    {
+        p.skin = Col(116, 82, 58); p.hair = Col(26, 24, 24); p.shirt = Col(238, 236, 230);
+        p.pants = Col(52, 64, 92); p.shoes = Col(230, 228, 220); p.accent = Col(206, 226, 236); p.style = 3;
+    }
+    else
+    {
+        int h = (idx * 3 + 1) % 6;
+        p.skin = skins[h]; p.hair = hairs[(idx * 2 + 1) % 6]; p.shirt = gChars[idx].accent;
+        p.pants = jeans[idx % 3]; p.shoes = shoes[idx % 2]; p.accent = Col(230, 208, 150); p.style = 0;
+    }
+    return p;
+}
+
+// Person-local (fwd, up, side) -> world, with roll around the forward axis, then heading yaw.
+static Vector3 PersonPoint(Vector3 base, float yaw, float roll, float fwd, float up, float side)
+{
+    float cr = cosf(roll), sr = sinf(roll);
+    float u = up * cr - side * sr;
+    float s = up * sr + side * cr;
+    float ch = cosf(yaw), sh = sinf(yaw);
+    return V3(base.x + ch * fwd - sh * s, base.y + u, base.z + sh * fwd + ch * s);
+}
+
+static void PersonPart(Model &m, Vector3 pivot, float yaw, float roll, float fwd, float up, float side,
+                       float sx, float sy, float sz, Color col, Color tint)
+{
+    Vector3 c = PersonPoint(pivot, yaw, roll, fwd, up, side);
+    Matrix mat = MatrixScale(sx, sy, sz);
+    if (roll != 0.0f) mat = MatrixMultiply(mat, MatrixRotateX(roll));
+    mat = MatrixMultiply(mat, MatrixRotateY(-yaw));
+    mat = MatrixMultiply(mat, MatrixTranslate(c.x, c.y, c.z));
+    m.materials[0].maps[MATERIAL_MAP_DIFFUSE].color = ColTint(col, tint);
+    DrawModelWithMatrix(m, mat);
+}
+
+enum { PERSON_STAND = 0, PERSON_SIT = 1, PERSON_LIE = 2 };
+
+// Draws a full multi-part low-poly person. `base` is the floor contact point (feet, seat base or lying spot).
+// height: standing 1.72 (kids/Addie) .. 2.86 (arena world scale); seated use 1.52; lying use 1.75.
+static void DrawPerson(int idx, Vector3 base, float height, float yaw, int pose, float anim, float roll, Color tint)
+{
+    float h = height;
+    PersonColors pc = PersonColorsFor(idx);
+    if (pose == PERSON_STAND)
+    {
+        float sw = sinf(anim);
+        for (int k = 0; k < 2; k++)
+        {
+            float sd = (k == 0) ? -1.0f : 1.0f;
+            float legFwd = sw * 0.13f * h * (k == 0 ? 1.0f : -1.0f);
+            float lift = fmaxf(0.0f, legFwd) * 0.45f;
+            PersonPart(gChrCube, base, yaw, roll, legFwd, 0.22f * h + lift, sd * 0.095f * h, 0.155f * h, 0.44f * h, 0.12f * h, pc.pants, tint);
+            PersonPart(gChrCube, base, yaw, roll, legFwd + 0.045f * h, 0.035f * h + lift, sd * 0.095f * h, 0.23f * h, 0.07f * h, 0.135f * h, pc.shoes, tint);
+        }
+        PersonPart(gChrCube, base, yaw, roll, 0.0f, 0.455f * h, 0.0f, 0.215f * h, 0.13f * h, 0.36f * h, pc.pants, tint);
+        PersonPart(gChrCube, base, yaw, roll, 0.0f, 0.635f * h, 0.0f, 0.235f * h, 0.34f * h, 0.40f * h, pc.shirt, tint);
+        for (int k = 0; k < 2; k++)
+        {
+            float sd = (k == 0) ? -1.0f : 1.0f;
+            float armFwd = -sw * 0.115f * h * (k == 0 ? 1.0f : -1.0f);
+            if (pc.style == 3 && k == 1) armFwd = 0.14f * h; // phone kid holds the phone up
+            PersonPart(gChrCube, base, yaw, roll, armFwd, 0.605f * h, sd * 0.255f * h, 0.115f * h, 0.37f * h, 0.11f * h, pc.shirt, tint);
+            PersonPart(gChrCube, base, yaw, roll, armFwd, 0.415f * h, sd * 0.255f * h, 0.10f * h, 0.08f * h, 0.095f * h, pc.skin, tint);
+        }
+        // head, hair cap, eyes
+        PersonPart(gChrSphere, base, yaw, roll, 0.0f, 0.905f * h, 0.0f, 0.215f * h, 0.235f * h, 0.205f * h, pc.skin, tint);
+        PersonPart(gChrSphere, base, yaw, roll, -0.02f * h, 0.96f * h, 0.0f, 0.228f * h, 0.155f * h, 0.218f * h, pc.hair, tint);
+        PersonPart(gChrCube, base, yaw, roll, 0.10f * h, 0.92f * h, -0.048f * h, 0.035f * h, 0.045f * h, 0.045f * h, Col(20, 18, 18), tint);
+        PersonPart(gChrCube, base, yaw, roll, 0.10f * h, 0.92f * h, 0.048f * h, 0.035f * h, 0.045f * h, 0.045f * h, Col(20, 18, 18), tint);
+        if (pc.style == 1)
+        {
+            PersonPart(gChrCube, base, yaw, roll, -0.085f * h, 0.815f * h, 0.0f, 0.085f * h, 0.26f * h, 0.235f * h, pc.hair, tint); // long hair
+            PersonPart(gChrCube, base, yaw, roll, 0.118f * h, 0.56f * h, 0.0f, 0.035f * h, 0.36f * h, 0.31f * h, pc.accent, tint); // butcher apron
+        }
+        else if (pc.style == 2)
+            PersonPart(gChrCube, base, yaw, roll, 0.118f * h, 0.67f * h, 0.0f, 0.03f * h, 0.17f * h, 0.055f * h, pc.accent, tint); // tie
+        else if (pc.style == 3)
+            PersonPart(gChrCube, base, yaw, roll, 0.21f * h, 0.60f * h, 0.24f * h, 0.045f * h, 0.125f * h, 0.075f * h, pc.accent, tint); // phone slab
+    }
+    else if (pose == PERSON_SIT)
+    {
+        float sway = sinf(anim) * 0.006f * h;
+        for (int k = 0; k < 2; k++)
+        {
+            float sd = (k == 0) ? -1.0f : 1.0f;
+            PersonPart(gChrCube, base, yaw, roll, 0.16f * h, 0.34f * h, sd * 0.085f * h, 0.30f * h, 0.14f * h, 0.12f * h, pc.pants, tint);   // thighs
+            PersonPart(gChrCube, base, yaw, roll, 0.29f * h, 0.17f * h, sd * 0.085f * h, 0.12f * h, 0.33f * h, 0.11f * h, pc.pants, tint);   // shins
+            PersonPart(gChrCube, base, yaw, roll, 0.325f * h, 0.035f * h, sd * 0.085f * h, 0.20f * h, 0.07f * h, 0.13f * h, pc.shoes, tint); // shoes
+        }
+        PersonPart(gChrCube, base, yaw, roll, -0.03f * h, 0.40f * h, 0.0f, 0.22f * h, 0.14f * h, 0.36f * h, pc.pants, tint);
+        PersonPart(gChrCube, base, yaw, roll, 0.0f, 0.60f * h + sway, 0.0f, 0.225f * h, 0.34f * h, 0.395f * h, pc.shirt, tint);
+        for (int k = 0; k < 2; k++)
+        {
+            float sd = (k == 0) ? -1.0f : 1.0f;
+            PersonPart(gChrCube, base, yaw, roll, 0.075f * h, 0.56f * h + sway, sd * 0.25f * h, 0.10f * h, 0.32f * h, 0.105f * h, pc.shirt, tint);
+            PersonPart(gChrCube, base, yaw, roll, 0.10f * h, 0.40f * h + sway, sd * 0.25f * h, 0.09f * h, 0.07f * h, 0.09f * h, pc.skin, tint);
+        }
+        float hu = 0.875f * h + sway;
+        PersonPart(gChrSphere, base, yaw, roll, 0.02f * h, hu, 0.0f, 0.215f * h, 0.235f * h, 0.205f * h, pc.skin, tint);
+        PersonPart(gChrSphere, base, yaw, roll, 0.0f, hu + 0.055f * h, 0.0f, 0.228f * h, 0.155f * h, 0.218f * h, pc.hair, tint);
+        PersonPart(gChrCube, base, yaw, roll, 0.118f * h, hu + 0.015f * h, -0.048f * h, 0.035f * h, 0.045f * h, 0.045f * h, Col(20, 18, 18), tint);
+        PersonPart(gChrCube, base, yaw, roll, 0.118f * h, hu + 0.015f * h, 0.048f * h, 0.035f * h, 0.045f * h, 0.045f * h, Col(20, 18, 18), tint);
+        if (pc.style == 1)
+        {
+            PersonPart(gChrCube, base, yaw, roll, -0.07f * h, hu - 0.09f * h, 0.0f, 0.085f * h, 0.24f * h, 0.235f * h, pc.hair, tint);
+            PersonPart(gChrCube, base, yaw, roll, 0.115f * h, 0.55f * h + sway, 0.0f, 0.035f * h, 0.31f * h, 0.30f * h, pc.accent, tint);
+        }
+        else if (pc.style == 2)
+            PersonPart(gChrCube, base, yaw, roll, 0.116f * h, 0.63f * h + sway, 0.0f, 0.03f * h, 0.16f * h, 0.055f * h, pc.accent, tint);
+        else if (pc.style == 3)
+            PersonPart(gChrCube, base, yaw, roll, 0.19f * h, 0.66f * h + sway, 0.23f * h, 0.045f * h, 0.12f * h, 0.07f * h, pc.accent, tint);
+    }
+    else
+    {
+        // lying flat on the ground, head toward +forward
+        PersonPart(gChrCube, base, yaw, roll, 0.0f, 0.12f * h, 0.0f, 0.42f * h, 0.24f * h, 0.36f * h, pc.shirt, tint);
+        for (int k = 0; k < 2; k++)
+        {
+            float sd = (k == 0) ? -1.0f : 1.0f;
+            PersonPart(gChrCube, base, yaw, roll, -0.39f * h, 0.085f * h, sd * 0.09f * h, 0.40f * h, 0.15f * h, 0.12f * h, pc.pants, tint);
+            PersonPart(gChrCube, base, yaw, roll, -0.60f * h, 0.085f * h, sd * 0.09f * h, 0.11f * h, 0.16f * h, 0.13f * h, pc.shoes, tint);
+            PersonPart(gChrCube, base, yaw, roll, 0.04f * h, 0.055f * h, sd * 0.245f * h, 0.30f * h, 0.10f * h, 0.10f * h, pc.shirt, tint);
+            PersonPart(gChrCube, base, yaw, roll, 0.21f * h, 0.05f * h, sd * 0.245f * h, 0.09f * h, 0.08f * h, 0.09f * h, pc.skin, tint);
+        }
+        PersonPart(gChrSphere, base, yaw, roll, 0.30f * h, 0.115f * h, 0.0f, 0.225f * h, 0.22f * h, 0.21f * h, pc.skin, tint);
+        PersonPart(gChrSphere, base, yaw, roll, 0.26f * h, 0.14f * h, 0.0f, 0.23f * h, 0.17f * h, 0.215f * h, pc.hair, tint);
+    }
+}
+
+// Soft ground contact shadows are drawn in DrawWorldShadows; characters keep the helper below for HUD/UI code.
 static void DrawCharacterBillboard(int idx, Vector3 center, float height, Color tint)
 {
-    Texture2D tex = CharTexture(idx);
-    if (tex.id == 0) return;
-    float w = height * CharAspect(idx);
-    Rectangle src = Rectangle{0, 0, (float)tex.width, (float)tex.height};
-    DrawBillboardRec(gCam, tex, src, center, Vector2{w, height}, tint);
+    (void)idx; (void)center; (void)height; (void)tint;
 }
 
 static void DrawGeneratorsOpaque()
@@ -6399,8 +6602,8 @@ static void DrawWorldShadows(Vector3 busRoot, bool arenaView)
                 if (!gChars[i].alive || gNpcGone[i]) continue;
                 Vector3 base = (i == 1) ? gTeacherPos : gNpcPos[i];
                 float gy = TerrainH(base.x, base.z) + 0.035f;
-                DrawCylinderEx(V3(base.x + 0.30f, gy, base.z - 0.22f), V3(base.x + 0.30f, gy + 0.006f, base.z - 0.22f), 0.62f, 0.58f, 14, Color{0, 0, 0, 88});
-                DrawCylinderEx(V3(base.x + 0.60f, gy, base.z - 0.44f), V3(base.x + 0.60f, gy + 0.006f, base.z - 0.44f), 0.34f, 0.30f, 12, Color{0, 0, 0, 58});
+                DrawCylinderEx(V3(base.x + 0.30f, gy, base.z - 0.22f), V3(base.x + 0.30f, gy + 0.006f, base.z - 0.22f), 0.62f, 0.58f, 8, Color{0, 0, 0, 88});
+                DrawCylinderEx(V3(base.x + 0.60f, gy, base.z - 0.44f), V3(base.x + 0.60f, gy + 0.006f, base.z - 0.44f), 0.34f, 0.30f, 7, Color{0, 0, 0, 58});
             }
         }
     }
@@ -6408,8 +6611,8 @@ static void DrawWorldShadows(Vector3 busRoot, bool arenaView)
     {
         auto blob = [&](Vector3 p, float r, float a)
         {
-            DrawCylinderEx(V3(p.x + 0.30f, FLOOR_Y + 0.028f, p.z - 0.24f), V3(p.x + 0.30f, FLOOR_Y + 0.034f, p.z - 0.24f), r, r * 0.92f, 16, Color{0, 0, 0, (unsigned char)a});
-            DrawCylinderEx(V3(p.x + 0.58f, FLOOR_Y + 0.027f, p.z - 0.44f), V3(p.x + 0.58f, FLOOR_Y + 0.032f, p.z - 0.44f), r * 0.55f, r * 0.48f, 12, Color{0, 0, 0, (unsigned char)(a * 0.62f)});
+            DrawCylinderEx(V3(p.x + 0.30f, FLOOR_Y + 0.028f, p.z - 0.24f), V3(p.x + 0.30f, FLOOR_Y + 0.034f, p.z - 0.24f), r, r * 0.92f, 8, Color{0, 0, 0, (unsigned char)a});
+            DrawCylinderEx(V3(p.x + 0.58f, FLOOR_Y + 0.027f, p.z - 0.44f), V3(p.x + 0.58f, FLOOR_Y + 0.032f, p.z - 0.44f), r * 0.55f, r * 0.48f, 7, Color{0, 0, 0, (unsigned char)(a * 0.62f)});
         };
         if (gAddie.alive) blob(gAddie.pos, 0.82f, 112);
         if (gChars[1].alive) blob(gTeacherPos, 0.66f, 98);
@@ -6519,26 +6722,40 @@ static void RenderWorld(float dt)
 
     DrawWorldShadows(busRoot, arenaView);
 
-    // ---- character billboards (default pipeline, alpha blended) ----
+    // ---- low-poly 3D characters (shared primitives, world shader, cloth pixel texture) ----
+    SetF1(gLocs.shine, 0.0f);
+    SetF1(gLocs.emissive, 0.0f);
+    SetF1(gLocs.alpha, 1.0f);
+    SetF1(gLocs.uvScale, 1.0f);
     if (gState == ST_BUS)
     {
         for (int i = 0; i <= 9; i++)
         {
             if (!gChars[i].alive || gBusNpcOff[i]) continue;
-            float h = 1.18f;
-            Vector3 local = BusCharLocalCenter(i, h);
-            Vector3 wc = VAdd(busRoot, BusTiltVec(V3(local.x, local.y + 0.015f * sinf(gBusT * 11.0f + (float)i), local.z)));
-            DrawCharacterBillboard(i, wc, h, (i == 2) ? Color{255, 244, 224, 255} : WHITE);
+            float seatH = 1.18f;
+            Vector3 local = BusCharLocalCenter(i, seatH);
+            // seated on the bus bench (local bus coords -> world), facing the aisle
+            Vector3 foot = V3(local.x, 1.04f, local.z);
+            Vector3 base = VAdd(busRoot, BusTiltVec(foot));
+            float yawLocal;
+            if (i == 1 && gBusIncStage == 1) yawLocal = 0.0f;                       // Mr. Barnaby marches down the aisle (+x)
+            else if (i == 1 && gBusIncStage == 3) yawLocal = PI_F;                 // ...and stomps back (-x)
+            else yawLocal = (local.z >= 0.0f) ? -PI_F * 0.5f : PI_F * 0.5f;
+            float seatWorldYaw = gBusHeading + yawLocal;
+            if (i == 1 && gBusIncStage >= 1 && gBusIncStage <= 3)
+                DrawPerson(i, base, 1.72f, seatWorldYaw, PERSON_STAND, gBusT * 14.0f, 0.0f, Color{236, 238, 244, 255});
+            else
+                DrawPerson(i, base, 1.52f, seatWorldYaw, PERSON_SIT, gBusT * 2.2f + (float)i, 0.0f, (i == 2) ? Color{255, 244, 224, 255} : WHITE);
         }
-        // phone kid tumbling out the window onto the road (real-time physics)
+        // phone kid tumbling out the window onto the road (3D body spinning about its centre)
         if (gPhoneThrown)
         {
-            Texture2D pt = CharTexture(9);
-            if (pt.id != 0)
-            {
-                float th = 1.24f, tw = th * CharAspect(9);
-                DrawBillboardPro(gCam, pt, Rectangle{0, 0, (float)pt.width, (float)pt.height}, gPhoneFlyPos, V3(0, 1, 0), Vector2{tw, th}, Vector2{tw * 0.5f, th * 0.5f}, gPhoneFlyRot, WHITE);
-            }
+            float H = 1.72f;
+            float yaw = gBusHeading + 1.1f;
+            float roll = gPhoneFlyRot * DEG2RAD;
+            Vector3 off = PersonPoint(V3(0, 0, 0), yaw, roll, 0.0f, 0.86f * H, 0.0f);
+            Vector3 base = VSub(gPhoneFlyPos, off);
+            DrawPerson(9, base, H, yaw, PERSON_STAND, gBusT * 26.0f, roll, WHITE);
         }
     }
     else if (gState == ST_TOUR)
@@ -6548,18 +6765,13 @@ static void RenderWorld(float dt)
             if (!gChars[i].alive || gNpcGone[i]) continue;
             Vector3 base = (i == 1) ? gTeacherPos : gNpcPos[i];
             float bob = 0.035f * fabsf(sinf(gNpcBob[i]));
-            Vector3 wc = V3(base.x, base.y + 1.43f + bob, base.z);
-            DrawCharacterBillboard(i, wc, 2.86f, (i == 2) ? Color{255, 246, 228, 255} : WHITE);
+            float yaw = atan2f(gCam.position.z - base.z, gCam.position.x - base.x);
+            DrawPerson(i, V3(base.x, base.y + bob, base.z), 2.86f, yaw, PERSON_STAND, gNpcBob[i] * 2.4f, 0.0f, (i == 2) ? Color{255, 246, 228, 255} : WHITE);
         }
         if (gPhoneLanded)
         {
-            Texture2D pt = CharTexture(9);
-            if (pt.id != 0)
-            {
-                float th = 1.15f, tw = th * CharAspect(9);
-                Vector3 rp = V3(gPhoneRestPos.x, TerrainH(gPhoneRestPos.x, gPhoneRestPos.z) + 0.34f, gPhoneRestPos.z);
-                DrawBillboardPro(gCam, pt, Rectangle{0, 0, (float)pt.width, (float)pt.height}, rp, V3(0, 1, 0), Vector2{tw, th}, Vector2{tw * 0.5f, th * 0.5f}, 82.0f, WHITE);
-            }
+            Vector3 rp = V3(gPhoneRestPos.x, TerrainH(gPhoneRestPos.x, gPhoneRestPos.z) + 0.05f, gPhoneRestPos.z);
+            DrawPerson(9, rp, 1.75f, 0.7f, PERSON_LIE, 0.0f, 0.0f, WHITE);
         }
     }
     else if (arenaView)
@@ -6568,16 +6780,18 @@ static void RenderWorld(float dt)
         {
             float bob = 0.09f * sinf(gWorldTime * 2.7f);
             float h = 2.88f;
-            Vector3 c = V3(gAddie.pos.x, FLOOR_Y + h * 0.5f + 0.10f + bob, gAddie.pos.z);
+            float yaw = atan2f(gPlayer.pos.z - gAddie.pos.z, gPlayer.pos.x - gAddie.pos.x);
+            float anim = (gAddie.mode == AM_CHARGE) ? gWorldTime * 16.0f : 0.0f;
             Color tint = WHITE;
             if (gAddie.hitFlash > 0.0f) tint = ColMix(WHITE, Col(255, 190, 160, 255), Clamp01(gAddie.hitFlash));
-            DrawCharacterBillboard(0, c, h, tint);
+            DrawPerson(0, V3(gAddie.pos.x, FLOOR_Y + 0.10f + bob, gAddie.pos.z), h, yaw, PERSON_STAND, anim, 0.0f, tint);
         }
         // Mr. Barnaby runs around like a very lucky chaperone
         if (gChars[1].alive)
         {
             float tb = 0.055f * fabsf(sinf(gWorldTime * 8.5f));
-            DrawCharacterBillboard(1, V3(gTeacherPos.x, FLOOR_Y + 1.43f + tb, gTeacherPos.z), 2.86f, Color{236, 238, 244, 255});
+            float yaw = atan2f(gCam.position.z - gTeacherPos.z, gCam.position.x - gTeacherPos.x);
+            DrawPerson(1, V3(gTeacherPos.x, FLOOR_Y + tb, gTeacherPos.z), 2.86f, yaw, PERSON_STAND, gWorldTime * 15.0f, 0.0f, Color{236, 238, 244, 255});
         }
         // panicking classmates running through the live hazards, plus gore
         for (int i = 2; i <= 8; i++)
@@ -6585,7 +6799,9 @@ static void RenderWorld(float dt)
             if (!gArenaNpc[i].alive) continue;
             Vector3 np = gArenaNpc[i].pos;
             float bob = 0.065f * fabsf(sinf(gArenaNpc[i].bob));
-            DrawCharacterBillboard(i, V3(np.x, FLOOR_Y + 1.43f + bob, np.z), 2.86f, (i == 2) ? Color{255, 244, 224, 255} : WHITE);
+            float vx = gArenaNpc[i].vel.x, vz = gArenaNpc[i].vel.z;
+            float yaw = (vx * vx + vz * vz > 0.25f) ? atan2f(vz, vx) : atan2f(gPlayer.pos.z - np.z, gPlayer.pos.x - np.x);
+            DrawPerson(i, V3(np.x, FLOOR_Y + bob, np.z), 2.86f, yaw, PERSON_STAND, gArenaNpc[i].bob * 2.3f, 0.0f, (i == 2) ? Color{255, 244, 224, 255} : WHITE);
         }
         DrawArenaBloodAndSlices();
     }
@@ -6964,6 +7180,10 @@ static void DrawDialoguePanel()
         char gb[32]; snprintf(gb, sizeof(gb), "BOND +%d", gTalk.lastGain);
         DrawBlockRight(gb, x + w - 40.0f * s, y + 23.0f * s, 2.3f * s, Col(186, 214, 172, 255), Color{0, 0, 0, 0}, 0.0f);
     }
+    else if (gTalk.stage == 0)
+    {
+        DrawBlockRight("UP/DOWN + ENTER", x + w - 40.0f * s, y + 24.0f * s, 1.9f * s, Col(206, 186, 156, 255), Color{0, 0, 0, 0}, 0.0f);
+    }
     DrawBlockRaw(spk, x + 38.0f * s, y + 22.0f * s, 2.5f * s, Col(240, 224, 196, 255), Color{0, 0, 0, 0}, 0.0f);
 
     // spoken line
@@ -6974,49 +7194,41 @@ static void DrawDialoguePanel()
         ty += lineH;
     }
 
-    Vector2 m = GetMousePosition();
     if (gTalk.stage == 0)
     {
         float cy = ty + 16.0f * s;
         for (int k = 0; k < 3; k++)
         {
             Rectangle r = Rectangle{x + 38.0f * s, cy + (float)k * (choiceH + choiceGap), w - 76.0f * s, choiceH};
-            bool hover = InRect(r, m);
-            bool held = hover && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-            DrawWoodPlank(r, 930u + (unsigned)k * 13u + (unsigned)gTalk.npc, s, hover, held, hover ? 1.08f : 0.95f);
+            bool selected = (k == gTalk.sel);
+            DrawWoodPlank(r, 930u + (unsigned)k * 13u + (unsigned)gTalk.npc, s, selected, false, selected ? 1.08f : 0.95f);
+            if (selected) DrawRectangleRec(Rectangle{r.x, r.y, 6.0f * s, r.height}, Col(244, 202, 118, 255));
             char num[4]; snprintf(num, sizeof(num), "%d", k + 1);
-            DrawBlockRaw(num, r.x + 18.0f * s, r.y + (r.height - 2.3f * s * 7.0f) * 0.5f, 2.3f * s, hover ? Col(246, 228, 200, 255) : Col(202, 178, 146, 255), Color{0, 0, 0, 0}, 0.0f);
+            DrawBlockRaw(num, r.x + 18.0f * s, r.y + (r.height - 2.3f * s * 7.0f) * 0.5f, 2.3f * s, selected ? Col(248, 232, 204, 255) : Col(198, 174, 142, 255), Color{0, 0, 0, 0}, 0.0f);
             std::string label = TALK_CHOICES[k];
             Rectangle ta = Rectangle{r.x + 44.0f * s, r.y, r.width - 56.0f * s, r.height};
-            DrawBlockFit(label, ta, 2.85f * s, hover ? Col(246, 230, 204, 255) : Col(222, 204, 176, 255), Color{0, 0, 0, 0}, 0.0f, 12.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.94f);
+            DrawBlockFit(label, ta, 2.85f * s, selected ? Col(248, 234, 208, 255) : Col(214, 196, 168, 255), Color{0, 0, 0, 0}, 0.0f, 12.0f * s, Color{0, 0, 0, 0}, 0.0f, 0.94f);
         }
     }
     else
     {
-        DrawBlockRaw("[E] / CLICK TO CONTINUE", x + 38.0f * s, ty + 20.0f * s, 2.4f * s, Col(190, 214, 176, 255), Color{0, 0, 0, 0}, 0.0f);
+        DrawBlockRaw("[E] / ENTER TO CONTINUE", x + 38.0f * s, ty + 20.0f * s, 2.4f * s, Col(190, 214, 176, 255), Color{0, 0, 0, 0}, 0.0f);
     }
 
-    // input (done after drawing so a click choice takes effect next frame cleanly)
+    // keyboard-only input (the mouse stays locked to the camera; no pointer unlock needed)
     if (gTalk.openGuard > 0.0f) return;
     if (gTalk.stage == 0)
     {
-        if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) { gSynth.SfxUiClick(); ChooseTalk(0); }
-        else if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) { gSynth.SfxUiClick(); ChooseTalk(1); }
-        else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) { gSynth.SfxUiClick(); ChooseTalk(2); }
-        else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-        {
-            float cy = ty + 16.0f * s;
-            for (int k = 0; k < 3; k++)
-            {
-                Rectangle r = Rectangle{x + 40.0f * s, cy + (float)k * (choiceH + choiceGap), w - 80.0f * s, choiceH};
-                if (InRect(r, m)) { gSynth.SfxUiClick(); ChooseTalk(k); break; }
-            }
-        }
+        if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) { gTalk.sel = (gTalk.sel + 2) % 3; gSynth.SfxUiClick(); }
+        else if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) { gTalk.sel = (gTalk.sel + 1) % 3; gSynth.SfxUiClick(); }
+        else if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_E) || IsKeyPressed(KEY_SPACE)) { gSynth.SfxUiClick(); ChooseTalk(gTalk.sel); }
+        else if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) { gTalk.sel = 0; gSynth.SfxUiClick(); ChooseTalk(0); }
+        else if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) { gTalk.sel = 1; gSynth.SfxUiClick(); ChooseTalk(1); }
+        else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) { gTalk.sel = 2; gSynth.SfxUiClick(); ChooseTalk(2); }
     }
     else
     {
-        bool clickInPanel = InRect(Rectangle{x, y, w, panelH}, m) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-        if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || clickInPanel || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
+        if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE))
         {
             gSynth.SfxUiClick();
             CloseTalk();
@@ -7588,6 +7800,19 @@ static void RenderUI()
     EndDrawing();
 }
 
+static void MakeSceneTarget()
+{
+    // Render the world at a capped, PS2-ish internal resolution and upscale with nearest sampling.
+    float k = fminf(1.0f, fminf(960.0f / gW, 540.0f / gH));
+    int rw = (int)(gW * k + 0.5f);
+    int rh = (int)(gH * k + 0.5f);
+    if (rw < 64) rw = 64;
+    if (rh < 64) rh = 64;
+    if (gSceneRT.id != 0) UnloadRenderTexture(gSceneRT);
+    gSceneRT = LoadRenderTexture(rw, rh);
+    SetTextureFilter(gSceneRT.texture, TEXTURE_FILTER_POINT);
+}
+
 static void CleanupGame()
 {
     gSynth.Close();
@@ -7605,6 +7830,10 @@ static void CleanupGame()
     if (gWoodTex.id != 0) UnloadTexture(gWoodTex);
     if (gConcreteTex.id != 0) UnloadTexture(gConcreteTex);
     if (gMetalTex.id != 0) UnloadTexture(gMetalTex);
+    if (gClothTex.id != 0) UnloadTexture(gClothTex);
+    UnloadModel(gChrCube);
+    UnloadModel(gChrCyl);
+    UnloadModel(gChrSphere);
     UnloadModel(gTerrainModel);
     UnloadModel(gRoadModel);
     UnloadModel(gVegModel);
@@ -7636,8 +7865,7 @@ int main()
     InitParticles();
     InitArenaConstants();
     SetTextureFilter(GetFontDefault().texture, TEXTURE_FILTER_POINT);
-    gSceneRT = LoadRenderTexture((int)gW, (int)gH);
-    SetTextureFilter(gSceneRT.texture, TEXTURE_FILTER_BILINEAR);
+    MakeSceneTarget();
 
     gSynth.Init();
     gWeatherRed = 0.30f;
@@ -7661,9 +7889,7 @@ int main()
         if ((int)nw != (int)gW || (int)nh != (int)gH)
         {
             gW = nw; gH = nh;
-            UnloadRenderTexture(gSceneRT);
-            gSceneRT = LoadRenderTexture((int)gW, (int)gH);
-            SetTextureFilter(gSceneRT.texture, TEXTURE_FILTER_BILINEAR);
+            MakeSceneTarget();
         }
         gUiS = fminf(gW / (float)BASE_W, gH / (float)BASE_H);
         gUiX = (gW - (float)BASE_W * gUiS) * 0.5f;
@@ -7681,6 +7907,11 @@ int main()
             case ST_WIN: UpdateWinScreen(dt); break;
             default: break;
         }
+
+        // Keep the mouse captured during play. If the browser released pointer lock (Esc),
+        // the next click on the canvas re-acquires it instead of leaving the player stuck with a cursor.
+        bool playState = (gState == ST_BUS || gState == ST_TOUR || gState == ST_LOCKDOWN || gState == ST_ARENA || gState == ST_ESCAPE);
+        if (playState && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DisableCursor();
 
         // story clock
         if (gState == ST_TITLE || gState == ST_SETUP) gClockMinutes = 9.0f * 60.0f + 15.0f;
